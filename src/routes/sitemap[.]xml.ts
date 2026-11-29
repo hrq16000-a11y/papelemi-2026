@@ -1,40 +1,37 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
-import { categories as fallbackCategories, products as fallbackProducts } from "@/data/catalog";
 import type { Database } from "@/integrations/supabase/types";
 
 const SITE = "https://www.papelemi.com.br";
 
 async function catalogSlugs() {
-  let categories = fallbackCategories.map((item) => item.slug);
-  let products = fallbackProducts.filter((item) => item.published).map((item) => item.slug);
-
   const url = process.env["SUPABASE_URL"];
   const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
-  if (!url || !key) return { categories, products };
+  if (!url || !key) throw new Error("Catálogo temporariamente indisponível.");
 
-  try {
-    const supabase = createClient<Database>(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: {
-        fetch: (input, init) => {
-          const headers = new Headers(init?.headers);
-          if (headers.get("Authorization") === "Bearer " + key) headers.delete("Authorization");
-          headers.set("apikey", key);
-          return fetch(input, { ...init, headers });
-        },
+  const supabase = createClient<Database>(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (headers.get("Authorization") === "Bearer " + key) headers.delete("Authorization");
+        headers.set("apikey", key);
+        return fetch(input, { ...init, headers });
       },
-    });
-    const [categoryResult, productResult] = await Promise.all([
-      supabase.from("categories").select("slug").order("sort"),
-      supabase.from("products").select("slug").eq("published", true).order("name"),
-    ]);
-    if (!categoryResult.error && categoryResult.data?.length) categories = categoryResult.data.map((row) => row.slug);
-    if (!productResult.error && productResult.data?.length) products = productResult.data.map((row) => row.slug);
-  } catch {
-    // A lista local garante sitemap válido se o banco estiver temporariamente indisponível.
+    },
+  });
+  const [categoryResult, productResult] = await Promise.all([
+    supabase.from("categories").select("slug").filter("store_key", "eq", "papelemi").order("sort"),
+    supabase.from("products").select("slug").filter("store_key", "eq", "papelemi").eq("published", true).order("name"),
+  ]);
+  if (categoryResult.error || productResult.error) {
+    throw new Error("Catálogo temporariamente indisponível.");
   }
-  return { categories, products };
+  // Match the public detail routes: empty means empty; demo/other-store slugs
+  // must never become indexable URLs. Exclude malformed slugs and duplicates.
+  const slugs = (rows: { slug: string }[] | null) =>
+    [...new Set((rows ?? []).map((row) => row.slug).filter((slug) => /^[a-z0-9-]{1,80}$/.test(slug)))];
+  return { categories: slugs(categoryResult.data), products: slugs(productResult.data) };
 }
 
 const escapeXml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
@@ -43,7 +40,17 @@ export const Route = createFileRoute("/sitemap.xml")({
   server: {
     handlers: {
       GET: async () => {
-        const { categories, products } = await catalogSlugs();
+        let catalog: Awaited<ReturnType<typeof catalogSlugs>>;
+        try {
+          catalog = await catalogSlugs();
+        } catch {
+          // A temporary catalog outage must not publish demo URLs or cache a partial sitemap.
+          return new Response("Sitemap temporariamente indisponível.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8", "Retry-After": "300", "Cache-Control": "no-store" },
+          });
+        }
+        const { categories, products } = catalog;
         const fixed = [
           "/",
           "/loja",
