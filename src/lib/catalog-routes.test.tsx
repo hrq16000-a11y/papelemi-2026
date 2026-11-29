@@ -30,6 +30,7 @@ vi.mock("@/components/ui/dialog", () => ({ Dialog: () => null, DialogContent: ()
 import { Route as ProductRoute } from "../routes/produto.$slug";
 import { Route as CategoryRoute } from "../routes/categoria.$slug";
 import { getCatalog } from "./shop.functions";
+import { Route as SitemapRoute } from "../routes/sitemap[.]xml";
 
 type Result = { data: unknown; error: { message: string } | null };
 function query(result: Result) {
@@ -145,5 +146,53 @@ describe("R23 public catalog SSR boundaries", () => {
     expect(cats.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
     expect(prods.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
     expect(prods.eq).toHaveBeenCalledWith("published", true);
+  });
+});
+
+const sitemapGET = (SitemapRoute as unknown as {
+  server: { handlers: { GET: () => Promise<Response> } };
+}).server.handlers.GET;
+
+describe("R23 sitemap public catalog boundaries", () => {
+  it("lists only real, public store slugs, excluding duplicates and malformed URLs", async () => {
+    const cats = query({ data: [{ slug: category.slug }, { slug: category.slug }, { slug: "../admin" }], error: null });
+    const prods = query({ data: [{ slug: row.slug }, { slug: row.slug }, { slug: "invalid slug" }], error: null });
+    db.from.mockReturnValueOnce(cats).mockReturnValueOnce(prods);
+    const response = await sitemapGET();
+    const xml = await response.text();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toMatch(/application\/xml/);
+    const urls = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
+    expect(urls.filter((url) => url?.includes("/categoria/"))).toEqual(["https://www.papelemi.com.br/categoria/" + category.slug]);
+    expect(urls.filter((url) => url?.includes("/produto/"))).toEqual(["https://www.papelemi.com.br/produto/" + row.slug]);
+    expect(cats.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
+    expect(prods.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
+    expect(prods.eq).toHaveBeenCalledWith("published", true);
+  });
+
+  it("keeps the authoritative empty catalog empty instead of publishing demo links", async () => {
+    db.from.mockReturnValueOnce(query({ data: [], error: null })).mockReturnValueOnce(query({ data: [], error: null }));
+    const response = await sitemapGET();
+    const xml = await response.text();
+    expect(response.status).toBe(200);
+    expect(xml).toContain("<loc>https://www.papelemi.com.br/loja</loc>");
+    expect(xml).not.toContain("/produto/");
+    expect(xml).not.toContain("/categoria/");
+  });
+
+  it("returns retryable 503 instead of partial or demo results on catalog failure", async () => {
+    db.from.mockReturnValueOnce(query({ data: null, error: { message: "fixture timeout" } })).mockReturnValueOnce(query({ data: [{ slug: row.slug }], error: null }));
+    const response = await sitemapGET();
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("300");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).not.toContain(row.slug);
+  });
+
+  it("returns retryable 503 when no database is configured", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    const response = await sitemapGET();
+    expect(response.status).toBe(503);
+    expect(db.from).not.toHaveBeenCalled();
   });
 });
