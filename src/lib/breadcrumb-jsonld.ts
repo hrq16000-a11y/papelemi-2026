@@ -3,7 +3,7 @@ import { publicCanonical } from "./social-preview.ts";
 export type BreadcrumbEntry = { name: string; path: string };
 
 function isSafePath(path: string): path is `/${string}` {
-  return path.startsWith("/") && !path.startsWith("//") && !/[?#\\\\]/.test(path);
+  return path.startsWith("/") && !path.startsWith("//") && !/[?#\\]/.test(path);
 }
 
 export function breadcrumbJsonLd(items: readonly BreadcrumbEntry[] | null | undefined) {
@@ -16,7 +16,7 @@ export function breadcrumbJsonLd(items: readonly BreadcrumbEntry[] | null | unde
   if (entries.some((entry) => entry === null)) return null;
   const safeEntries = entries as Array<{ name: string; item: string }>;
   if (new Set(safeEntries.map((entry) => entry.item)).size !== safeEntries.length) return null;
-  const current = safeEntries[safeEntries.length - 1];
+  const current = safeEntries[safeEntries.length - 1]!;
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -32,5 +32,5 @@ export function breadcrumbJsonLd(items: readonly BreadcrumbEntry[] | null | unde
 
 export function breadcrumbJsonLdScript(items: readonly BreadcrumbEntry[] | null | undefined) {
   const schema = breadcrumbJsonLd(items);
-  return schema ? JSON.stringify(schema).replace(/</g, "\\\\u003c") : null;
+  return schema ? JSON.stringify(schema).replace(/</g, "\\u003c") : null;
 }
