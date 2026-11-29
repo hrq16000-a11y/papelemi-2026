@@ -56,8 +56,8 @@ const productFromRow = (r: ProductRow): Product => ({
 export const getCatalog = createServerFn({ method: "GET" }).handler(async () => {
   const sb = publicClient();
   const [{ data: cats, error: e1 }, { data: prods, error: e2 }] = await Promise.all([
-    sb.from("categories").select("*").order("sort"),
-    sb.from("products").select("*"),
+    sb.from("categories").select("*").filter("store_key", "eq", "papelemi").order("sort"),
+    sb.from("products").select("*").filter("store_key", "eq", "papelemi").eq("published", true),
   ]);
   if (e1 || e2) throw new Error(e1?.message ?? e2?.message ?? "Falha ao carregar catálogo");
   return {
@@ -65,6 +65,35 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async () => 
     products: (prods ?? []).map(productFromRow),
   };
 });
+
+// Public detail lookups use the same anonymous client and row mapping as the catalog.
+// A successful empty result means absent; an unavailable database must not become a 404.
+const publicSlugInput = z.object({ slug: z.string().min(1).max(80).regex(/^[a-z0-9-]+$/) });
+
+export const getCatalogProduct = createServerFn({ method: "GET" })
+  .validator(publicSlugInput)
+  .handler(async ({ data }) => {
+    const { data: row, error } = await publicClient()
+      .from("products").select("*")
+      .filter("store_key", "eq", "papelemi").eq("published", true)
+      .eq("slug", data.slug).maybeSingle();
+    if (error) throw new Error("Catálogo temporariamente indisponível.");
+    return row ? productFromRow(row) : null;
+  });
+
+export const getCatalogCategory = createServerFn({ method: "GET" })
+  .validator(publicSlugInput)
+  .handler(async ({ data }) => {
+    const sb = publicClient();
+    const { data: category, error } = await sb.from("categories").select("*")
+      .filter("store_key", "eq", "papelemi").eq("slug", data.slug).maybeSingle();
+    if (error) throw new Error("Catálogo temporariamente indisponível.");
+    if (!category) return null;
+    const { data: rows, error: productError } = await sb.from("products").select("*")
+      .filter("store_key", "eq", "papelemi").eq("published", true).eq("category_slug", data.slug);
+    if (productError) throw new Error("Catálogo temporariamente indisponível.");
+    return { category: categoryFromRow(category), products: (rows ?? []).map(productFromRow) };
+  });
 
 export const getCuratedPhrases = createServerFn({ method: "GET" }).handler(async () => {
   const sb = publicClient();

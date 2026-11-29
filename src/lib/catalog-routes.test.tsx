@@ -1,0 +1,149 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Product } from "@/data/catalog";
+
+const db = vi.hoisted(() => ({ from: vi.fn(), createClient: vi.fn(), notFound: vi.fn(() => Object.assign(new Error("ROUTE_NOT_FOUND"), { status: 404 })) }));
+
+vi.mock("@tanstack/react-start", () => ({
+  createServerFn: () => {
+    const builder = {
+      middleware: () => builder,
+      validator: () => builder,
+      handler: (handler: (input: unknown) => unknown) => (input = {}) => handler(input),
+    };
+    return builder;
+  },
+}));
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => (options: unknown) => options,
+  Link: () => null,
+  notFound: db.notFound,
+  useNavigate: vi.fn(),
+}));
+vi.mock("@supabase/supabase-js", () => ({ createClient: db.createClient }));
+vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: vi.fn() }));
+vi.mock("@/lib/mp", () => ({ confirmOrderByReference: vi.fn(), mpConfigured: vi.fn(), mpRequest: vi.fn() }));
+vi.mock("@/lib/catalog-store", () => ({ useCatalog: vi.fn() }));
+vi.mock("@/lib/cart", () => ({ useCart: vi.fn() }));
+vi.mock("@/components/store/ProductCard", () => ({ ProductGrid: () => null }));
+vi.mock("@/components/ui/dialog", () => ({ Dialog: () => null, DialogContent: () => null, DialogDescription: () => null, DialogTitle: () => null }));
+
+import { Route as ProductRoute } from "../routes/produto.$slug";
+import { Route as CategoryRoute } from "../routes/categoria.$slug";
+import { getCatalog } from "./shop.functions";
+
+type Result = { data: unknown; error: { message: string } | null };
+function query(result: Result) {
+  const promise = Promise.resolve(result);
+  const chain = {
+    select: vi.fn(), filter: vi.fn(), eq: vi.fn(), order: vi.fn(),
+    maybeSingle: vi.fn().mockResolvedValue(result),
+    then: promise.then.bind(promise),
+  };
+  for (const method of [chain.select, chain.filter, chain.eq, chain.order]) method.mockReturnValue(chain);
+  return chain;
+}
+
+type TestRoute<T> = {
+  loader: (input: { params: { slug: string } }) => Promise<T>;
+  head: (input: { loaderData?: T }) => { links: Array<{ rel: string; href: string }>; meta: Array<Record<string, unknown>>; scripts?: Array<{ type: string; children: string }> };
+};
+type CategoryData = { category: { slug: string; name: string; description: string; image: string }; products: Product[] };
+const productRoute = ProductRoute as unknown as TestRoute<Product>;
+const categoryRoute = CategoryRoute as unknown as TestRoute<CategoryData>;
+const row = {
+  slug: "produto-vivo-fixture", name: "Produto do catálogo", category_slug: "categoria-viva-fixture",
+  description: "Descrição cadastrada", images: ["/images/produto.jpg"],
+  price: 59.9, promo_price: null, colors: [], sizes: [], finishes: [],
+  production_days: "10 dias", stock: 0, published: true, best_seller: false,
+  personalizable: false, personalization: [], min_qty: null,
+};
+const category = { slug: row.category_slug, name: "Categoria cadastrada", description: "Descrição", image: "/images/categoria.jpg" };
+const input = (slug: string) => ({ params: { slug } });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  db.from.mockReset();
+  db.createClient.mockReturnValue({ from: db.from });
+  vi.stubEnv("SUPABASE_URL", "https://local-fixture.invalid");
+  vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "fixture-not-a-real-key");
+});
+
+describe("R23 public catalog SSR boundaries", () => {
+  it("loads a published database-only product and preserves canonical, OG and safe Product schema", async () => {
+    const q = query({ data: row, error: null });
+    db.from.mockReturnValueOnce(q);
+    const p = await productRoute.loader(input(row.slug));
+    expect(p.name).toBe(row.name);
+    expect(db.from).toHaveBeenCalledWith("products");
+    expect(q.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
+    expect(q.eq).toHaveBeenCalledWith("published", true);
+    expect(q.eq).toHaveBeenCalledWith("slug", row.slug);
+    const head = productRoute.head({ loaderData: p });
+    const canonical = "https://www.papelemi.com.br/produto/" + row.slug;
+    expect(head.links).toEqual([{ rel: "canonical", href: canonical }]);
+    expect(head.meta).toContainEqual({ property: "og:url", content: canonical });
+    const schema = JSON.parse(head.scripts?.[0]?.children ?? "");
+    expect(schema).toMatchObject({ "@type": "Product", name: row.name, url: canonical });
+    expect(schema).not.toHaveProperty("offers");
+  });
+
+  it("returns 404 for an absent or unpublished product without restoring local data", async () => {
+    db.from.mockReturnValueOnce(query({ data: null, error: null }));
+    await expect(productRoute.loader(input("caderneta-saude-ursinho-clean"))).rejects.toMatchObject({ status: 404 });
+    db.from.mockReturnValueOnce(query({ data: { ...row, published: false }, error: null }));
+    await expect(productRoute.loader(input(row.slug))).rejects.toMatchObject({ status: 404 });
+    expect(productRoute.head({}).scripts).toEqual([]);
+    expect(productRoute.head({}).links).toEqual([]);
+    expect(productRoute.head({}).meta).toContainEqual({ name: "robots", content: "noindex" });
+  });
+
+  it("does not misclassify database failures as a missing product", async () => {
+    db.from.mockReturnValueOnce(query({ data: null, error: { message: "fixture timeout" } }));
+    await expect(productRoute.loader(input(row.slug))).rejects.toThrow("Catálogo temporariamente indisponível.");
+    expect(db.notFound).not.toHaveBeenCalled();
+  });
+
+  it("rejects a malformed slug before querying the catalog", async () => {
+    await expect(productRoute.loader(input("../admin"))).rejects.toMatchObject({ status: 404 });
+    expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it("loads a real category and only its published database products, including an empty category", async () => {
+    const cats = query({ data: category, error: null });
+    const prods = query({ data: [row], error: null });
+    db.from.mockReturnValueOnce(cats).mockReturnValueOnce(prods);
+    const result = await categoryRoute.loader(input(category.slug));
+    expect(result.category.name).toBe(category.name);
+    expect(result.products.map((p) => p.slug)).toEqual([row.slug]);
+    expect(cats.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
+    expect(prods.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
+    expect(prods.eq).toHaveBeenCalledWith("category_slug", category.slug);
+    expect(prods.eq).toHaveBeenCalledWith("published", true);
+    expect(categoryRoute.head({ loaderData: result }).links).toEqual([{ rel: "canonical", href: "https://www.papelemi.com.br/categoria/" + category.slug }]);
+    db.from.mockReturnValueOnce(query({ data: category, error: null })).mockReturnValueOnce(query({ data: [], error: null }));
+    expect((await categoryRoute.loader(input(category.slug))).products).toEqual([]);
+  });
+
+  it("returns 404 only for a missing category, not a failed lookup or failed product read", async () => {
+    db.from.mockReturnValueOnce(query({ data: null, error: null }));
+    await expect(categoryRoute.loader(input(category.slug))).rejects.toMatchObject({ status: 404 });
+    expect(db.from).toHaveBeenCalledTimes(1);
+    expect(categoryRoute.head({}).meta).toContainEqual({ name: "robots", content: "noindex" });
+    db.notFound.mockClear();
+    db.from.mockReturnValueOnce(query({ data: null, error: { message: "fixture timeout" } }));
+    await expect(categoryRoute.loader(input(category.slug))).rejects.toThrow("Catálogo temporariamente indisponível.");
+    db.from.mockReturnValueOnce(query({ data: category, error: null })).mockReturnValueOnce(query({ data: null, error: { message: "fixture timeout" } }));
+    await expect(categoryRoute.loader(input(category.slug))).rejects.toThrow("Catálogo temporariamente indisponível.");
+    expect(db.notFound).not.toHaveBeenCalled();
+  });
+
+  it("accepts an authoritative empty public catalog and applies store and publication boundaries", async () => {
+    const cats = query({ data: [], error: null });
+    const prods = query({ data: [], error: null });
+    db.from.mockReturnValueOnce(cats).mockReturnValueOnce(prods);
+    await expect(getCatalog()).resolves.toEqual({ categories: [], products: [] });
+    expect(cats.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
+    expect(prods.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
+    expect(prods.eq).toHaveBeenCalledWith("published", true);
+  });
+});
