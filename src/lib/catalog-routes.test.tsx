@@ -121,6 +121,21 @@ describe("R23 public catalog SSR boundaries", () => {
     expect(db.notFound).not.toHaveBeenCalled();
   });
 
+  it("keeps a published product available when its category record is absent", async () => {
+    db.from.mockReturnValueOnce(query({ data: row, error: null })).mockReturnValueOnce(query({ data: null, error: null }));
+    const data = await productRoute.loader(input(row.slug));
+    expect(data.category).toBeNull();
+    const head = productRoute.head({ loaderData: data });
+    const breadcrumb = JSON.parse(head.scripts?.[1]?.children ?? "");
+    expect(breadcrumb.itemListElement.map((item: { name: string }) => item.name)).toEqual(["Início", "Loja", row.name]);
+  });
+
+  it("propagates category lookup failures instead of hiding them as a missing product", async () => {
+    db.from.mockReturnValueOnce(query({ data: row, error: null })).mockReturnValueOnce(query({ data: null, error: { message: "fixture timeout" } }));
+    await expect(productRoute.loader(input(row.slug))).rejects.toThrow("Catálogo temporariamente indisponível.");
+    expect(db.notFound).not.toHaveBeenCalled();
+  });
+
   it("rejects a malformed slug before querying the catalog", async () => {
     await expect(productRoute.loader(input("../admin"))).rejects.toMatchObject({ status: 404 });
     expect(db.from).not.toHaveBeenCalled();
