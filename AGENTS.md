@@ -30,7 +30,8 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
-- Catalog lives in `src/data/catalog.ts` as clearly-labelled demo data until the real catalog/backend is imported; per-product personalization options are declared there so each product configures its own fields.
+- Public category and product pages must expose a `BreadcrumbList` only when its hierarchy matches visible navigation and real catalog relationships. The home page must not receive a fabricated breadcrumb. Keep Product JSON-LD separate and never add unverified `Offer`/price data.
+- The published public catalog is sourced from the dedicated Supabase through `src/lib/shop.functions.ts`, scoped to `store_key = papelemi` and `published = true` for products. `src/data/catalog.ts` is fallback/demo/reference only and must never resurrect missing, unpublished or empty database results. Product personalization is resolved server-side from the published catalog.
 - AI phrase suggestions run only in the `suggestPhrases` server function (`src/lib/ai.functions.ts`) via the Lovable AI Gateway SDK; never call models from browser code.
 - Cart is client-side (localStorage) for round one; no real payments until a gateway is approved.
 - AI writing context (styles, occasions, per-category/product profiles) lives in `src/data/ai-config.ts`; the server resolves the product and field limit from the catalog by slug, so clients cannot inject product context or exceed field limits.

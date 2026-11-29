@@ -49,7 +49,8 @@ type TestRoute<T> = {
   head: (input: { loaderData?: T }) => { links: Array<{ rel: string; href: string }>; meta: Array<Record<string, unknown>>; scripts?: Array<{ type: string; children: string }> };
 };
 type CategoryData = { category: { slug: string; name: string; description: string; image: string }; products: Product[] };
-const productRoute = ProductRoute as unknown as TestRoute<Product>;
+type ProductData = { product: Product; category: { slug: string; name: string } | null };
+const productRoute = ProductRoute as unknown as TestRoute<ProductData>;
 const categoryRoute = CategoryRoute as unknown as TestRoute<CategoryData>;
 const row = {
   slug: "produto-vivo-fixture", name: "Produto do catálogo", category_slug: "categoria-viva-fixture",
@@ -72,20 +73,36 @@ beforeEach(() => {
 describe("R23 public catalog SSR boundaries", () => {
   it("loads a published database-only product and preserves canonical, OG and safe Product schema", async () => {
     const q = query({ data: row, error: null });
-    db.from.mockReturnValueOnce(q);
-    const p = await productRoute.loader(input(row.slug));
-    expect(p.name).toBe(row.name);
-    expect(db.from).toHaveBeenCalledWith("products");
+    const categoryQuery = query({ data: { slug: category.slug, name: category.name }, error: null });
+    db.from.mockReturnValueOnce(q).mockReturnValueOnce(categoryQuery);
+    const data = await productRoute.loader(input(row.slug));
+    expect(data.product.name).toBe(row.name);
+    expect(data.category).toEqual({ slug: category.slug, name: category.name });
+    expect(db.from).toHaveBeenNthCalledWith(1, "products");
+    expect(db.from).toHaveBeenNthCalledWith(2, "categories");
     expect(q.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
     expect(q.eq).toHaveBeenCalledWith("published", true);
     expect(q.eq).toHaveBeenCalledWith("slug", row.slug);
-    const head = productRoute.head({ loaderData: p });
+    expect(categoryQuery.select).toHaveBeenCalledWith("slug,name");
+    expect(categoryQuery.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
+    expect(categoryQuery.eq).toHaveBeenCalledWith("slug", row.category_slug);
+    const head = productRoute.head({ loaderData: data });
     const canonical = "https://www.papelemi.com.br/produto/" + row.slug;
     expect(head.links).toEqual([{ rel: "canonical", href: canonical }]);
     expect(head.meta).toContainEqual({ property: "og:url", content: canonical });
     const schema = JSON.parse(head.scripts?.[0]?.children ?? "");
     expect(schema).toMatchObject({ "@type": "Product", name: row.name, url: canonical });
     expect(schema).not.toHaveProperty("offers");
+    const breadcrumb = JSON.parse(head.scripts?.[1]?.children ?? "");
+    expect(breadcrumb).toMatchObject({
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { position: 1, name: "Início", item: "https://www.papelemi.com.br/" },
+        { position: 2, name: "Loja", item: "https://www.papelemi.com.br/loja" },
+        { position: 3, name: category.name, item: "https://www.papelemi.com.br/categoria/" + category.slug },
+        { position: 4, name: row.name, item: canonical },
+      ],
+    });
   });
 
   it("returns 404 for an absent or unpublished product without restoring local data", async () => {
@@ -100,6 +117,21 @@ describe("R23 public catalog SSR boundaries", () => {
 
   it("does not misclassify database failures as a missing product", async () => {
     db.from.mockReturnValueOnce(query({ data: null, error: { message: "fixture timeout" } }));
+    await expect(productRoute.loader(input(row.slug))).rejects.toThrow("Catálogo temporariamente indisponível.");
+    expect(db.notFound).not.toHaveBeenCalled();
+  });
+
+  it("keeps a published product available when its category record is absent", async () => {
+    db.from.mockReturnValueOnce(query({ data: row, error: null })).mockReturnValueOnce(query({ data: null, error: null }));
+    const data = await productRoute.loader(input(row.slug));
+    expect(data.category).toBeNull();
+    const head = productRoute.head({ loaderData: data });
+    const breadcrumb = JSON.parse(head.scripts?.[1]?.children ?? "");
+    expect(breadcrumb.itemListElement.map((item: { name: string }) => item.name)).toEqual(["Início", "Loja", row.name]);
+  });
+
+  it("propagates category lookup failures instead of hiding them as a missing product", async () => {
+    db.from.mockReturnValueOnce(query({ data: row, error: null })).mockReturnValueOnce(query({ data: null, error: { message: "fixture timeout" } }));
     await expect(productRoute.loader(input(row.slug))).rejects.toThrow("Catálogo temporariamente indisponível.");
     expect(db.notFound).not.toHaveBeenCalled();
   });
@@ -120,7 +152,16 @@ describe("R23 public catalog SSR boundaries", () => {
     expect(prods.filter).toHaveBeenCalledWith("store_key", "eq", "papelemi");
     expect(prods.eq).toHaveBeenCalledWith("category_slug", category.slug);
     expect(prods.eq).toHaveBeenCalledWith("published", true);
-    expect(categoryRoute.head({ loaderData: result }).links).toEqual([{ rel: "canonical", href: "https://www.papelemi.com.br/categoria/" + category.slug }]);
+    const categoryHead = categoryRoute.head({ loaderData: result });
+    expect(categoryHead.links).toEqual([{ rel: "canonical", href: "https://www.papelemi.com.br/categoria/" + category.slug }]);
+    expect(JSON.parse(categoryHead.scripts?.[0]?.children ?? "")).toMatchObject({
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { position: 1, name: "Início", item: "https://www.papelemi.com.br/" },
+        { position: 2, name: "Loja", item: "https://www.papelemi.com.br/loja" },
+        { position: 3, name: category.name, item: "https://www.papelemi.com.br/categoria/" + category.slug },
+      ],
+    });
     db.from.mockReturnValueOnce(query({ data: category, error: null })).mockReturnValueOnce(query({ data: [], error: null }));
     expect((await categoryRoute.loader(input(category.slug))).products).toEqual([]);
   });
