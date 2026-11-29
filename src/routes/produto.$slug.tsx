@@ -1,12 +1,13 @@
 import { publicCanonical, publicSocialMeta } from "@/lib/social-preview";
 import { productJsonLdScript } from "@/lib/product-jsonld";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { Clock, Minus, Plus, Sparkles } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
-import { brl, getProduct, type Product } from "@/data/catalog";
+import { brl, type Product } from "@/data/catalog";
 import { useCatalog } from "@/lib/catalog-store";
 import { useCart } from "@/lib/cart";
+import { getCatalogProduct } from "@/lib/shop.functions";
 import { aiField } from "@/lib/product-personalization";
 const PhraseGenerator = lazy(() => import("@/components/store/PhraseGenerator").then((m) => ({ default: m.PhraseGenerator })));
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -14,7 +15,12 @@ import { ProductGrid } from "@/components/store/ProductCard";
 
 export const Route = createFileRoute("/produto/$slug")({
   validateSearch: (s: Record<string, unknown>): { frase?: string | undefined } => ({ frase: typeof s["frase"] === "string" ? s["frase"].slice(0, 400) : undefined }),
-  loader: ({ params }) => getProduct(params.slug) ?? null,
+  loader: async ({ params }) => {
+    if (!/^[a-z0-9-]{1,80}$/.test(params.slug)) throw notFound();
+    const product = await getCatalogProduct({ data: { slug: params.slug } });
+    if (!product?.published) throw notFound();
+    return product;
+  },
   head: ({ loaderData: p }) => {
     const jsonLd = productJsonLdScript(p);
     return {
@@ -28,20 +34,21 @@ export const Route = createFileRoute("/produto/$slug")({
     };
   },
   component: ProductPage,
+  notFoundComponent: ProductNotFound,
 });
 
 function ProductPage() {
-  const loaderP = Route.useLoaderData();
-  const { slug } = Route.useParams();
-  const { getProduct } = useCatalog();
-  const p = getProduct(slug) ?? loaderP;
-  if (!p) return (
+  const p = Route.useLoaderData();
+  return <ProductDetail key={p.slug} p={p} />;
+}
+
+function ProductNotFound() {
+  return (
     <div className="mx-auto max-w-xl px-4 py-24 text-center">
       <h1 className="text-4xl">Produto não encontrado</h1>
       <Link to="/loja" className="mt-8 inline-block rounded-full bg-primary px-7 py-3 text-sm text-primary-foreground">Ver toda a loja</Link>
     </div>
   );
-  return <ProductDetail p={p} />;
 }
 
 function ProductDetail({ p }: { p: Product }) {
