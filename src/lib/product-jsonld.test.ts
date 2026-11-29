@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { products } from "../data/catalog";
 import { productJsonLd, productJsonLdScript } from "./product-jsonld";
+import { breadcrumbJsonLd, breadcrumbJsonLdScript } from "./breadcrumb-jsonld";
 import { publicCanonical } from "./social-preview";
 
 describe("public product JSON-LD — R22", () => {
@@ -40,5 +41,44 @@ describe("public product JSON-LD — R22", () => {
     const serialized = productJsonLdScript(p) ?? "";
     expect(serialized).not.toContain("<");
     expect(JSON.parse(serialized).description).toBe(p.description);
+  });
+});
+
+
+describe("public BreadcrumbList JSON-LD — R24", () => {
+  const trail = [
+    { name: "Início", path: "/" },
+    { name: "Loja", path: "/loja" },
+    { name: "Cadernetas", path: "/categoria/cadernetas" },
+  ] as const;
+
+  it("uses the real visible hierarchy with absolute canonical URLs and stable positions", () => {
+    expect(breadcrumbJsonLd(trail)).toEqual({
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "@id": "https://www.papelemi.com.br/categoria/cadernetas#breadcrumb",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Início", item: "https://www.papelemi.com.br/" },
+        { "@type": "ListItem", position: 2, name: "Loja", item: "https://www.papelemi.com.br/loja" },
+        { "@type": "ListItem", position: 3, name: "Cadernetas", item: "https://www.papelemi.com.br/categoria/cadernetas" },
+      ],
+    });
+  });
+
+  it("rejects missing, duplicate, absolute, protocol-relative and query-bearing hierarchy entries", () => {
+    expect(breadcrumbJsonLd(null)).toBeNull();
+    expect(breadcrumbJsonLd([{ name: "Início", path: "/" }])).toBeNull();
+    expect(breadcrumbJsonLd([{ name: "Início", path: "/" }, { name: "", path: "/loja" }])).toBeNull();
+    expect(breadcrumbJsonLd([{ name: "Início", path: "/" }, { name: "Externo", path: "https://example.invalid" }])).toBeNull();
+    expect(breadcrumbJsonLd([{ name: "Início", path: "/" }, { name: "Externo", path: "//example.invalid" }])).toBeNull();
+    expect(breadcrumbJsonLd([{ name: "Loja", path: "/loja" }, { name: "Busca", path: "/loja?q=x" }])).toBeNull();
+    expect(breadcrumbJsonLd([{ name: "Início", path: "/" }, { name: "Início duplicado", path: "/" }])).toBeNull();
+  });
+
+  it("escapes script boundaries without changing the breadcrumb label", () => {
+    const label = "</script><script>fixture</script>";
+    const serialized = breadcrumbJsonLdScript([{ name: "Início", path: "/" }, { name: label, path: "/loja" }]) ?? "";
+    expect(serialized).not.toContain("<");
+    expect(JSON.parse(serialized).itemListElement[1].name).toBe(label);
   });
 });

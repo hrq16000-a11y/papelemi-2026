@@ -1,13 +1,14 @@
 import { publicCanonical, publicSocialMeta } from "@/lib/social-preview";
 import { productJsonLdScript } from "@/lib/product-jsonld";
+import { breadcrumbJsonLdScript } from "@/lib/breadcrumb-jsonld";
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { Clock, Minus, Plus, Sparkles } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
-import { brl, type Product } from "@/data/catalog";
+import { brl, type Category, type Product } from "@/data/catalog";
 import { useCatalog } from "@/lib/catalog-store";
 import { useCart } from "@/lib/cart";
-import { getCatalogProduct } from "@/lib/shop.functions";
+import { getCatalogCategorySummary, getCatalogProduct } from "@/lib/shop.functions";
 import { aiField } from "@/lib/product-personalization";
 const PhraseGenerator = lazy(() => import("@/components/store/PhraseGenerator").then((m) => ({ default: m.PhraseGenerator })));
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -19,18 +20,29 @@ export const Route = createFileRoute("/produto/$slug")({
     if (!/^[a-z0-9-]{1,80}$/.test(params.slug)) throw notFound();
     const product = await getCatalogProduct({ data: { slug: params.slug } });
     if (!product?.published) throw notFound();
-    return product;
+    const category = await getCatalogCategorySummary({ data: { slug: product.category } });
+    return { product, category };
   },
-  head: ({ loaderData: p }) => {
+  head: ({ loaderData: data }) => {
+    const p = data?.product;
     const jsonLd = productJsonLdScript(p);
+    const breadcrumb = p ? breadcrumbJsonLdScript([
+      { name: "Início", path: "/" },
+      { name: "Loja", path: "/loja" },
+      ...(data?.category ? [{ name: data.category.name, path: `/categoria/${encodeURIComponent(data.category.slug)}` }] : []),
+      { name: p.name, path: `/produto/${encodeURIComponent(p.slug)}` },
+    ]) : null;
+    const scripts: Array<{ type: "application/ld+json"; children: string }> = [];
+    if (jsonLd) scripts.push({ type: "application/ld+json", children: jsonLd });
+    if (breadcrumb) scripts.push({ type: "application/ld+json", children: breadcrumb });
     return {
-    links: p ? [publicCanonical(`/produto/${encodeURIComponent(p.slug)}`)] : [],
-    meta: p ? [
-      { title: `${p.name} — PapeLemi` }, { name: "description", content: p.description },
-      { property: "og:title", content: `${p.name} — PapeLemi` }, { property: "og:description", content: p.description },
-      { property: "og:type", content: "product" }, ...publicSocialMeta(`/produto/${encodeURIComponent(p.slug)}`, `${p.name} — PapeLemi`, p.description, p.images[0]),
-    ] : [{ title: "Produto indisponível — PapeLemi" }, { name: "robots", content: "noindex" }],
-    scripts: jsonLd ? [{ type: "application/ld+json", children: jsonLd }] : [],
+      links: p ? [publicCanonical(`/produto/${encodeURIComponent(p.slug)}`)] : [],
+      meta: p ? [
+        { title: `${p.name} — PapeLemi` }, { name: "description", content: p.description },
+        { property: "og:title", content: `${p.name} — PapeLemi` }, { property: "og:description", content: p.description },
+        { property: "og:type", content: "product" }, ...publicSocialMeta(`/produto/${encodeURIComponent(p.slug)}`, `${p.name} — PapeLemi`, p.description, p.images[0]),
+      ] : [{ title: "Produto indisponível — PapeLemi" }, { name: "robots", content: "noindex" }],
+      scripts,
     };
   },
   component: ProductPage,
@@ -38,8 +50,8 @@ export const Route = createFileRoute("/produto/$slug")({
 });
 
 function ProductPage() {
-  const p = Route.useLoaderData();
-  return <ProductDetail key={p.slug} p={p} />;
+  const { product, category } = Route.useLoaderData();
+  return <ProductDetail key={product.slug} p={product} category={category} />;
 }
 
 function ProductNotFound() {
@@ -51,8 +63,8 @@ function ProductNotFound() {
   );
 }
 
-function ProductDetail({ p }: { p: Product }) {
-  const { getCategory, publishedProducts } = useCatalog();
+function ProductDetail({ p, category }: { p: Product; category: Pick<Category, "slug" | "name"> | null }) {
+  const { publishedProducts } = useCatalog();
   const { add } = useCart();
   const navigate = useNavigate();
   const [image, setImage] = useState(0);
@@ -79,10 +91,21 @@ function ProductDetail({ p }: { p: Product }) {
   };
   const submit = (e: React.FormEvent) => { e.preventDefault(); addToCart(opts); };
 
-  const cat = getCategory(p.category);
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 md:px-8 md:py-12">
-      <nav className="mb-6 text-xs text-muted-foreground"><Link to="/loja" className="hover:text-primary">Loja</Link> / {cat && <Link to="/categoria/$slug" params={{ slug: cat.slug }} className="hover:text-primary">{cat.name}</Link>}</nav>
+      <nav aria-label="Breadcrumb" className="mb-6 text-xs text-muted-foreground">
+        <ol className="flex flex-wrap items-center gap-2">
+          <li><Link to="/" className="hover:text-primary">Início</Link></li>
+          <li aria-hidden="true">/</li>
+          <li><Link to="/loja" className="hover:text-primary">Loja</Link></li>
+          {category && <>
+            <li aria-hidden="true">/</li>
+            <li><Link to="/categoria/$slug" params={{ slug: category.slug }} className="hover:text-primary">{category.name}</Link></li>
+          </>}
+          <li aria-hidden="true">/</li>
+          <li aria-current="page" className="text-foreground">{p.name}</li>
+        </ol>
+      </nav>
       <div className="grid gap-10 md:grid-cols-2 md:gap-14">
         <div className="md:sticky md:top-36 md:self-start">
           <img src={p.images[image]} alt={p.name} className="aspect-[4/5] w-full rounded-[2rem] object-cover" />

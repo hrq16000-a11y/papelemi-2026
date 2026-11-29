@@ -95,6 +95,17 @@ export const getCatalogCategory = createServerFn({ method: "GET" })
     return { category: categoryFromRow(category), products: (rows ?? []).map(productFromRow) };
   });
 
+// Minimal category lookup for server-rendered product breadcrumbs; never load the whole category catalog.
+export const getCatalogCategorySummary = createServerFn({ method: "GET" })
+  .validator(publicSlugInput)
+  .handler(async ({ data }) => {
+    const { data: category, error } = await publicClient()
+      .from("categories").select("slug,name")
+      .filter("store_key", "eq", "papelemi").eq("slug", data.slug).maybeSingle();
+    if (error) throw new Error("Catálogo temporariamente indisponível.");
+    return category ? { slug: category.slug, name: category.name } : null;
+  });
+
 export const getCuratedPhrases = createServerFn({ method: "GET" }).handler(async () => {
   const sb = publicClient();
   const { data, error } = await sb.from("curated_phrases").select("id,phrase,occasion").eq("active", true).order("created_at", { ascending: false }).limit(12);
