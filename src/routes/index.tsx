@@ -1,5 +1,6 @@
 import { publicCanonical, publicSocialMeta } from "@/lib/social-preview";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { ArrowRight, Heart, Package, PenLine } from "lucide-react";
 import { img, sortProducts } from "@/data/catalog";
 import { useCatalog } from "@/lib/catalog-store";
@@ -33,7 +34,7 @@ export const Route = createFileRoute("/")({
 
 function SectionHeading({ eyebrow, title, description, link }: { eyebrow: string; title: string; description?: string; link?: React.ReactNode }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-4 md:mb-10">
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4 md:mb-10" data-motion-reveal>
       <div>
         <p className="papel-kicker">{eyebrow}</p>
         <h2 className="mt-1 font-display text-3xl leading-tight tracking-tight text-foreground md:text-[2.65rem]">{title}</h2>
@@ -49,8 +50,42 @@ function Home() {
   const featured = sortProducts(publishedProducts).slice(0, 8);
   const collections = categories.map((c) => ({ slug: c.slug, title: c.name, subtitle: c.description, image: c.image }));
 
+  useEffect(() => {
+    const home = document.querySelector<HTMLElement>(".papel-home");
+    if (
+      !home ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      !("IntersectionObserver" in window)
+    ) {
+      return;
+    }
+
+    const targets = Array.from(home.querySelectorAll<HTMLElement>("[data-motion-reveal]"));
+    if (!targets.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -8% 0px" },
+    );
+
+    targets.forEach((target) => observer.observe(target));
+    home.classList.add("motion-ready");
+
+    return () => {
+      observer.disconnect();
+      home.classList.remove("motion-ready");
+    };
+  }, []);
+
   return (
-    <>
+    <div className="papel-home">
       <section className="papel-hero" aria-labelledby="papel-hero-title">
         <div className="papel-hero-copy">
           <div className="mx-auto w-full max-w-xl">
@@ -89,10 +124,10 @@ function Home() {
       </section>
 
       <section className="mx-auto max-w-6xl px-5 py-14 md:px-8 md:py-16">
-        <SectionHeading eyebrow="Encontre o seu detalhe" title="Escolha por coleção" link={<Link to="/loja" className="inline-flex items-center gap-1 text-[10px] text-foreground hover:text-primary">Ver todos os produtos <ArrowRight className="size-3" /></Link>} />
+        <SectionHeading eyebrow="Encontre o seu detalhe" title="Escolha por coleção" link={<Link to="/loja" className="inline-flex items-center gap-1 text-xs text-foreground hover:text-primary">Ver todos os produtos <ArrowRight className="size-3" /></Link>} />
         <div className="papel-collections">
           {collections.map((c) => (
-            <Link key={c.slug} to="/categoria/$slug" params={{ slug: c.slug }} className="papel-collection group">
+            <Link key={c.slug} to="/categoria/$slug" params={{ slug: c.slug }} className="papel-collection group" data-motion-reveal>
               <img src={c.image} alt="" loading="lazy" className="papel-collection-photo size-full object-cover" />
               <div className="papel-collection-label"><p className="text-xs leading-snug text-muted-foreground">{c.subtitle}</p><h3 className="mt-1 flex items-center justify-between gap-2 font-display text-lg leading-tight text-foreground md:text-2xl">{c.title}<ArrowRight className="papel-collection-arrow size-4 shrink-0" aria-hidden="true" /></h3></div>
             </Link>
@@ -102,15 +137,15 @@ function Home() {
 
       <section className="bg-muted/55">
         <div className="mx-auto max-w-6xl px-5 py-14 md:px-8 md:py-16">
-          <SectionHeading eyebrow="Seleção PapeLemi" title="Peças para se apaixonar" description="Ideias reais do catálogo para celebrar, organizar e presentear." link={<Link to="/loja" className="inline-flex items-center gap-1 text-[10px] text-foreground hover:text-primary">Explorar catálogo <ArrowRight className="size-3" /></Link>} />
-          <ProductGrid items={featured} />
+          <SectionHeading eyebrow="Seleção PapeLemi" title="Peças para se apaixonar" description="Ideias reais do catálogo para celebrar, organizar e presentear." link={<Link to="/loja" className="inline-flex items-center gap-1 text-xs text-foreground hover:text-primary">Explorar catálogo <ArrowRight className="size-3" /></Link>} />
+          <div className="papel-home-products" data-motion-reveal><ProductGrid items={featured} /></div>
           <p className="mt-8 text-[9px] leading-5 text-muted-foreground">* Prazos e valores de referência. A PapeLemi confirmará disponibilidade, personalização e entrega antes da produção.</p>
         </div>
       </section>
 
-      <section className="grid grid-cols-1 md:min-h-[430px] md:grid-cols-2">
-        <div className="min-h-[320px] overflow-hidden bg-cream md:min-h-[430px]"><img src={storyImage} alt="Planner Devocional Masculino personalizado da PapeLemi" loading="lazy" className="size-full min-h-[320px] object-cover md:min-h-[430px]" /></div>
-        <div className="flex items-center bg-[oklch(0.93_0.01_115)] px-6 py-14 sm:px-10 md:px-12 lg:px-16">
+      <section className="papel-home-story grid grid-cols-1 md:min-h-[430px] md:grid-cols-2">
+        <div className="min-h-[320px] overflow-hidden bg-cream md:min-h-[430px]" data-motion-reveal><img src={storyImage} alt="Planner Devocional Masculino personalizado da PapeLemi" loading="lazy" className="size-full min-h-[320px] object-cover md:min-h-[430px]" /></div>
+        <div className="flex items-center bg-[oklch(0.93_0.01_115)] px-6 py-14 sm:px-10 md:px-12 lg:px-16" data-motion-reveal>
           <div className="mx-auto max-w-lg">
             <p className="text-[9px] uppercase tracking-[0.22em] text-primary">Muito além do papel</p>
             <h2 className="mt-3 font-display text-4xl font-semibold leading-[1.02] tracking-tight text-foreground md:text-5xl">Seu jeito de guardar o mundo.</h2>
@@ -124,30 +159,30 @@ function Home() {
         <div className="mx-auto max-w-3xl">
           <p className="text-center text-[9px] uppercase tracking-[0.22em] text-primary">Simples e especial</p>
           <h2 className="mt-2 text-center font-display text-3xl font-semibold text-foreground md:text-4xl">Como escolher sua peça</h2>
-          <div className="mt-9 grid gap-6 md:grid-cols-3 md:gap-8">
+          <div className="papel-how-to-steps mt-9 grid gap-6 md:grid-cols-3 md:gap-8">
             {[
               { n: "01", title: "Encontre uma ideia", text: "Navegue por cadernetas, planners, mimos e brindes." },
               { n: "02", title: "Confira os detalhes", text: "Informe os detalhes da peça e a quantidade desejada." },
               { n: "03", title: "Solicite sua encomenda", text: "Registre a solicitação. A PapeLemi confirma frete, prazo e pagamento antes da produção." },
-            ].map((step) => <div key={step.n} className="border-t border-border pt-4"><p className="font-display text-2xl italic text-primary">{step.n}</p><h3 className="mt-2 font-display text-xl font-semibold text-foreground">{step.title}</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">{step.text}</p></div>)}
+            ].map((step) => <div key={step.n} className="border-t border-border pt-4" data-motion-reveal><p className="font-display text-2xl italic text-primary">{step.n}</p><h3 className="mt-2 font-display text-xl font-semibold text-foreground">{step.title}</h3><p className="mt-2 text-sm leading-6 text-muted-foreground">{step.text}</p></div>)}
           </div>
         </div>
       </section>
 
-      <section className="bg-accent px-5 py-12 text-center md:py-16">
+      <section className="bg-accent px-5 py-12 text-center md:py-16" data-motion-reveal>
         <p className="text-[9px] uppercase tracking-[0.22em] text-accent-foreground/75">Feito para ser seu</p>
         <h2 className="mt-2 font-display text-3xl font-semibold text-foreground md:text-4xl">Uma ideia bonita começa aqui.</h2>
         <p className="mx-auto mt-3 max-w-xl text-[11px] leading-5 text-muted-foreground">Conheça a coleção completa da PapeLemi e encontre a peça certa para o seu momento.</p>
         <Link to="/loja" className="mt-6 inline-flex items-center gap-2 bg-foreground px-5 py-3 text-[10px] text-background transition-colors hover:bg-primary">Explorar a coleção <ArrowRight className="size-3" /></Link>
       </section>
 
-      <section id="privacidade" className="mx-auto max-w-4xl px-5 py-14 md:px-8 md:py-16">
+      <section id="privacidade" className="mx-auto max-w-4xl px-5 py-14 md:px-8 md:py-16" data-motion-reveal>
         <p className="text-[9px] uppercase tracking-[0.22em] text-primary">Seus dados</p>
         <h2 className="mt-2 font-display text-3xl font-semibold text-foreground md:text-4xl">Privacidade na encomenda</h2>
         <p className="mt-4 max-w-3xl text-[11px] leading-6 text-muted-foreground md:text-xs">Nome, contato, endereço e detalhes do pedido são usados pela PapeLemi para atender a solicitação. Os dados ficam no ambiente próprio da loja e são acessíveis somente à equipe autorizada. Para solicitar acesso ou exclusão, use o canal oficial da marca. Nenhum pagamento é coletado nesta etapa de solicitação.</p>
       </section>
 
-      <section id="faq" className="mx-auto max-w-4xl px-5 pb-16 md:px-8 md:pb-20">
+      <section id="faq" className="mx-auto max-w-4xl px-5 pb-16 md:px-8 md:pb-20" data-motion-reveal>
         <p className="text-[9px] uppercase tracking-[0.22em] text-primary">Antes de encomendar</p>
         <h2 className="mt-2 font-display text-3xl font-semibold text-foreground md:text-4xl">Dúvidas frequentes</h2>
         <div className="mt-6 divide-y divide-border border-y border-border">
@@ -156,6 +191,6 @@ function Home() {
           <details className="group py-4"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-foreground">Como funciona a compra?<span className="text-primary transition-transform group-open:rotate-45">+</span></summary><p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">Escolha os produtos e registre uma solicitação nesta loja. A PapeLemi confirmará disponibilidade, personalização, frete e pagamento antes da produção.</p></details>
         </div>
       </section>
-    </>
+    </div>
   );
 }
