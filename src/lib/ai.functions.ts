@@ -1,10 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { getCatalogProduct } from "@/lib/shop.functions";
+import { fit, resolvePhraseField } from "@/lib/ai-phrase-policy";
 import { getAiProfile, OCCASIONS, STYLES } from "@/data/ai-config";
 
 const short = (n: number) => z.string().trim().max(n).default("");
 const Input = z.object({
-  productSlug: z.string().min(1).max(120),
+  productSlug: z.string().min(1).max(80).regex(/^[a-z0-9-]+$/),
   fieldKey: z.string().min(1).max(40),
   occasion: z.string().trim().min(1).max(60),
   style: z.enum(STYLES.map((s) => s.id) as [string, ...string[]]),
@@ -12,22 +14,12 @@ const Input = z.object({
   giverName: short(40),
   relation: short(60),
   feeling: short(240),
-  maxLength: z.number().int().min(30).max(400),
+  maxLength: z.number().int().min(1).max(400),
 });
-export type SuggestInput = z.output<typeof Input>;
+export type SuggestInput = z.input<typeof Input>;
 type Result = { suggestions: string[]; error: string | null };
 
-export function fit(text: string, limit: number) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= limit) return clean;
-  const room = Math.max(0, limit - 1);
-  if (room === 0) return "…";
-  const cut = clean.slice(0, room);
-  const boundary = cut.lastIndexOf(" ");
-  return (boundary > Math.floor(room * 0.6) ? cut.slice(0, boundary) : cut).replace(/[ ,;:.!?-]+$/g, "") + "…";
-}
-
-function fallbackSuggestions(data: SuggestInput, occasion: string, limit: number) {
+function fallbackSuggestions(data: z.output<typeof Input>, occasion: string, limit: number) {
   const recipient = data.recipientName.trim() || "você";
   const giver = data.giverName.trim();
   const feeling = data.feeling.trim();
@@ -83,19 +75,25 @@ function fallbackSuggestions(data: SuggestInput, occasion: string, limit: number
     ],
   };
 
-  const candidates = byStyle[style] ?? byStyle["afetuoso"] ?? [];
+  const candidates = byStyle[style] ?? byStyle["afetuoso"]!;
   return [...new Set(candidates.map((s) => fit(s, limit)))].slice(0, 3);
 }
 
 export const suggestPhrases = createServerFn({ method: "POST" })
   .validator((d: unknown) => Input.parse(d))
   .handler(async ({ data }): Promise<Result> => {
-    const { getPublishedProductWithFallback } = await import("@/lib/catalog.repository.server");
-    const product = await getPublishedProductWithFallback(data.productSlug);
-    const field = product?.personalization.find((o) => o.key === data.fieldKey && o.type === "text" && o.ai);
-    if (!product || !field || field.type !== "text") return { suggestions: [], error: "Este produto não aceita sugestões de frase." };
+    let product: Awaited<ReturnType<typeof getCatalogProduct>>;
+    try {
+      product = await getCatalogProduct({ data: { slug: data.productSlug } });
+    } catch {
+      return { suggestions: [], error: "Catálogo temporariamente indisponível. Tente novamente." };
+    }
+    const resolved = resolvePhraseField(product, data.fieldKey, data.maxLength);
+    if (!product || !resolved) {
+      return { suggestions: [], error: "Este produto não aceita sugestões de frase." };
+    }
 
-    const limit = Math.min(data.maxLength, field.maxLength);
+    const { field, limit } = resolved;
     const profile = getAiProfile(product);
     const occasion = OCCASIONS.find((o) => o.id === data.occasion)?.label ?? data.occasion;
     const style = STYLES.find((s) => s.id === data.style)!;
