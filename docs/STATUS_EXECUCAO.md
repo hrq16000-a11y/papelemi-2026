@@ -12,7 +12,7 @@ Aplicar a todos os projetos ativos do ecossistema: aproveitar ao máximo, de for
 
 ## R1 — Home PapeLemi
 
-**Estado:** implementação realizada em branch isolada; PR de revisão será aberta após o commit.  
+**Estado:** implementação realizada em branch isolada; [PR #29](https://github.com/hrq16000-a11y/papelemi-2026/pull/29) aberta em Draft.  
 **Escopo:** `src/routes/index.tsx`, `src/styles.css`, documentação.
 
 ### Feito nesta rodada
@@ -44,8 +44,8 @@ Supabase, migrations, RLS, credenciais, catálogo, checkout, pagamentos, gateway
 
 - **Implementado:** sim, na branch informada.
 - **Commit:** registrado no histórico desta branch.
-- **CI:** aguardando execução/resultado da PR.
-- **Preview:** pendente; há registro recente de rate limit do Vercel no fluxo operacional da PR #4. Não iniciar deploy Production nem contornar quota.
+- **CI:** nenhum workflow do GitHub Actions associado ao HEAD foi retornado; o único status observado é Vercel.
+- **Preview:** indisponível nesta tentativa; o check Vercel retornou failure com destino `upgradeToPro=build-rate-limit`. É um bloqueio de quota de build, não um diagnóstico de falha de código. Não repetir deploy até a quota permitir.
 - **Production:** preservada no SHA de referência; nenhuma publicação declarada nesta rodada.
 
 ## Próximo checkpoint
