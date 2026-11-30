@@ -1,11 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getProduct } from "@/data/catalog";
+import { getCatalogProduct } from "@/lib/shop.functions";
+import { fit, resolvePhraseField } from "@/lib/ai-phrase-policy";
 import { getAiProfile, OCCASIONS, STYLES } from "@/data/ai-config";
 
 const short = (n: number) => z.string().trim().max(n).default("");
 const Input = z.object({
-  productSlug: z.string().min(1).max(120),
+  productSlug: z.string().min(1).max(80).regex(/^[a-z0-9-]+$/),
   fieldKey: z.string().min(1).max(40),
   occasion: z.string().trim().min(1).max(60),
   style: z.enum(STYLES.map((s) => s.id) as [string, ...string[]]),
@@ -13,20 +14,12 @@ const Input = z.object({
   giverName: short(40),
   relation: short(60),
   feeling: short(240),
-  maxLength: z.number().int().min(30).max(400),
+  maxLength: z.number().int().min(1).max(400),
 });
 export type SuggestInput = z.input<typeof Input>;
 type Result = { suggestions: string[]; error: string | null };
 
-function fit(text: string, limit: number) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= limit) return clean;
-  const cut = clean.slice(0, limit);
-  const boundary = cut.lastIndexOf(" ");
-  return (boundary > Math.floor(limit * 0.6) ? cut.slice(0, boundary) : cut).replace(/[ ,;:.!?-]+$/g, "") + "…";
-}
-
-function fallbackSuggestions(data: SuggestInput, occasion: string, limit: number) {
+function fallbackSuggestions(data: z.output<typeof Input>, occasion: string, limit: number) {
   const recipient = data.recipientName.trim() || "você";
   const giver = data.giverName.trim();
   const feeling = data.feeling.trim();
@@ -82,18 +75,25 @@ function fallbackSuggestions(data: SuggestInput, occasion: string, limit: number
     ],
   };
 
-  const candidates = byStyle[style] ?? byStyle.afetuoso;
+  const candidates = byStyle[style] ?? byStyle["afetuoso"]!;
   return [...new Set(candidates.map((s) => fit(s, limit)))].slice(0, 3);
 }
 
 export const suggestPhrases = createServerFn({ method: "POST" })
   .validator((d: unknown) => Input.parse(d))
   .handler(async ({ data }): Promise<Result> => {
-    const product = getProduct(data.productSlug);
-    const field = product?.personalization.find((o) => o.key === data.fieldKey && o.type === "text" && o.ai);
-    if (!product || !field || field.type !== "text") return { suggestions: [], error: "Este produto não aceita sugestões de frase." };
+    let product: Awaited<ReturnType<typeof getCatalogProduct>>;
+    try {
+      product = await getCatalogProduct({ data: { slug: data.productSlug } });
+    } catch {
+      return { suggestions: [], error: "Catálogo temporariamente indisponível. Tente novamente." };
+    }
+    const resolved = resolvePhraseField(product, data.fieldKey, data.maxLength);
+    if (!product || !resolved) {
+      return { suggestions: [], error: "Este produto não aceita sugestões de frase." };
+    }
 
-    const limit = Math.min(data.maxLength, field.maxLength);
+    const { field, limit } = resolved;
     const profile = getAiProfile(product);
     const occasion = OCCASIONS.find((o) => o.id === data.occasion)?.label ?? data.occasion;
     const style = STYLES.find((s) => s.id === data.style)!;
@@ -101,7 +101,7 @@ export const suggestPhrases = createServerFn({ method: "POST" })
 
     // O Lovable AI Gateway só está ativo quando a chave de servidor existe no ambiente.
     // Sem a chave, o fluxo continua utilizável com sugestões editáveis e sem erro de checkout.
-    if (!process.env.LOVABLE_API_KEY) {
+    if (!process.env["LOVABLE_API_KEY"]) {
       return { suggestions: fallback, error: "A geração por IA ainda não está conectada neste ambiente. Estas sugestões de apoio podem ser editadas livremente." };
     }
 
