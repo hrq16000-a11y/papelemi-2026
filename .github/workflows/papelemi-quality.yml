@@ -101,10 +101,12 @@ jobs:
           HARDENING_FILE="$(find supabase/migrations -maxdepth 1 -type f -name '*_db_r3_engine_hardening.sql' -print -quit)"
           test -n "$HARDENING_FILE"
           cp docs/operations/db-r3-preparation/02-hardening.sql "$HARDENING_FILE"
+          sleep 1
           supabase migration new db_r3_local_admin_fixture
           FIXTURE_FILE="$(find supabase/migrations -maxdepth 1 -type f -name '*_db_r3_local_admin_fixture.sql' -print -quit)"
           test -n "$FIXTURE_FILE"
           cp docs/operations/db-r3-preparation/06-local-admin-fixture.sql "$FIXTURE_FILE"
+          sleep 1
           supabase migration new db_r3_expose_engine
           EXPOSURE_FILE="$(find supabase/migrations -maxdepth 1 -type f -name '*_db_r3_expose_engine.sql' -print -quit)"
           test -n "$EXPOSURE_FILE"
