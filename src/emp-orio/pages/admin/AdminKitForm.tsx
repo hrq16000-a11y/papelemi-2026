@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Save, Plus, Trash2, GripVertical, Loader2, Search } from "lucide-react-v462";
@@ -19,6 +19,8 @@ import type { KitBundleType } from "@/emp-orio/hooks/useKits";
 import { useFormDraft } from "@/emp-orio/hooks/useFormDraft";
 import DraftStatusBadge from "@/emp-orio/components/admin/DraftStatusBadge";
 import StickySaveBar from "@/emp-orio/components/admin/StickySaveBar";
+import CatalogEditorStatus from "@/emp-orio/components/admin/CatalogEditorStatus";
+import { appendKitProduct, catalogEditorState, isKitQuantity, normalizeCatalogSearch } from "@/emp-orio/lib/catalogEditor";
 
 interface KitItem {
   product_id: string;
@@ -34,12 +36,14 @@ function slugify(s: string) {
     .replace(/(^-|-$)/g, "");
 }
 
-export default function AdminKitForm() {
+function AdminKitForm() {
   const { id } = useParams<{ id: string }>();
   const isEdit = !!id && id !== "novo";
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { data: allProducts } = useDbProducts();
+  const { data: allProducts, isLoading: productsLoading, isError: productsError } = useDbProducts();
+  const formRef = useRef<HTMLFormElement>(null);
+  const saveLock = useRef(false);
 
   const [form, setForm] = useState({
     name: "",
@@ -60,10 +64,7 @@ export default function AdminKitForm() {
   const [saving, setSaving] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
-  // Rascunho global persistente (mesmo padrão de Coleção/Página/Produto).
-  const draft = useFormDraft({ form, items }, hydrated);
-
-  const { data: existing, isLoading } = useQuery({
+  const { data: existing, isLoading, isError } = useQuery({
     queryKey: ["admin-kit", id],
     enabled: isEdit,
     queryFn: async () => {
@@ -76,6 +77,16 @@ export default function AdminKitForm() {
       return data;
     },
   });
+
+  const editorState = catalogEditorState({
+    editing: isEdit,
+    loading: isLoading,
+    error: isError,
+    hasRecord: !!existing,
+    hydrated,
+  });
+  // Rascunho global só persiste quando a edição do registro está liberada.
+  const draft = useFormDraft({ form, items }, editorState === "ready");
 
   // Hidratação: prioriza rascunho local; só usa servidor se não houver rascunho.
   useEffect(() => {
@@ -110,7 +121,7 @@ export default function AdminKitForm() {
     });
     const rows = (existing.kit_products || []) as { product_id: string; quantity: number; position: number }[];
     setItems(
-      rows
+      [...rows]
         .sort((a, b) => a.position - b.position)
         .map((r) => ({ product_id: r.product_id, quantity: r.quantity ?? 1 }))
     );
@@ -127,21 +138,23 @@ export default function AdminKitForm() {
 
   const usedIds = useMemo(() => new Set(items.map((i) => i.product_id)), [items]);
   const availableProducts = useMemo(() => {
-    const q = productSearch.trim().toLowerCase();
+    const q = normalizeCatalogSearch(productSearch);
     return (allProducts ?? [])
       .filter((p) => !usedIds.has(p.id))
-      .filter((p) => !q || p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q))
+      .filter((p) => !q || normalizeCatalogSearch(p.name).includes(q) || normalizeCatalogSearch(p.slug).includes(q))
       .slice(0, 20);
   }, [allProducts, usedIds, productSearch]);
 
   const addProduct = (pid: string) => {
     const p = productMap.get(pid);
-    setItems((prev) => [...prev, { product_id: pid, quantity: p?.min_quantity ?? 1 }]);
+    if (!p) return;
+    const quantity = isKitQuantity(p.min_quantity) ? p.min_quantity : 1;
+    setItems((prev) => appendKitProduct(prev, { product_id: pid, quantity }));
   };
   const removeProduct = (pid: string) => setItems((prev) => prev.filter((x) => x.product_id !== pid));
   const updateQty = (pid: string, qty: number) =>
     setItems((prev) =>
-      prev.map((it) => (it.product_id === pid ? { ...it, quantity: Math.max(1, Math.floor(qty || 1)) } : it))
+      prev.map((it) => (it.product_id === pid ? { ...it, quantity: isKitQuantity(qty) ? qty : Math.max(1, Number.isFinite(qty) && Number.isSafeInteger(Math.floor(qty)) ? Math.floor(qty) : 1) } : it))
     );
   const move = (idx: number, dir: -1 | 1) => {
     setItems((prev) => {
@@ -155,8 +168,15 @@ export default function AdminKitForm() {
 
   const save = useMutation({
     mutationFn: async () => {
+      if (editorState !== "ready" || (isEdit && !existing) || productsLoading || productsError || !allProducts) {
+        throw new Error("Carregue o kit e o catálogo antes de salvar.");
+      }
       if (!form.name.trim()) throw new Error("Nome é obrigatório");
       if (items.length === 0) throw new Error("Adicione pelo menos um produto ao kit");
+      if (items.some((it) => !productMap.has(it.product_id) || !isKitQuantity(it.quantity)) ||
+          new Set(items.map((it) => it.product_id)).size !== items.length) {
+        throw new Error("Revise os produtos e quantidades do kit.");
+      }
       const slug = form.slug.trim() || slugify(form.name);
       const payload = {
         name: form.name.trim(),
@@ -206,35 +226,38 @@ export default function AdminKitForm() {
       if (!isEdit) navigate(`/admin/kits/${kid}`);
     },
     onError: (e: Error) => toast({ title: "Erro ao salvar", description: e.message, variant: "destructive" }),
-    onSettled: () => setSaving(false),
+    onSettled: () => { saveLock.current = false; setSaving(false); },
   });
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (saveLock.current || editorState !== "ready" || productsLoading || productsError || !allProducts) return;
+    saveLock.current = true;
     setSaving(true);
     save.mutate();
   };
 
-  if (isEdit && isLoading) {
-    return <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
+  if (editorState !== "ready") {
+    return <CatalogEditorStatus state={editorState} noun="kit" backTo="/admin/kits" retry={() => window.location.reload()} />;
   }
+  const saveDisabled = saving || productsLoading || productsError || !allProducts;
 
   return (
-    <form onSubmit={onSubmit} className="container max-w-4xl mx-auto py-6 sm:py-8 px-3 sm:px-4 space-y-6 pb-28 sm:pb-24">
+    <form ref={formRef} onSubmit={onSubmit} className="container max-w-4xl mx-auto py-6 sm:py-8 px-3 sm:px-4 space-y-6 pb-28 sm:pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <Button asChild variant="ghost" size="sm"><Link to="/admin/kits"><ArrowLeft className="h-4 w-4" /></Link></Button>
+          <Button asChild variant="ghost" size="icon"><Link to="/admin/kits" aria-label="Voltar à lista de kits"><ArrowLeft className="h-4 w-4" /></Link></Button>
           <h1 className="text-xl sm:text-2xl font-display font-semibold truncate">{isEdit ? "Editar kit" : "Novo kit"}</h1>
           <DraftStatusBadge className="hidden sm:inline-flex" />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <DraftStatusBadge className="sm:hidden" />
-          {isEdit && form.slug && (
-            <Button asChild type="button" variant="outline" size="sm">
-              <a href={`/kit/${form.slug}`} target="_blank" rel="noreferrer">Preview</a>
-            </Button>
+          {isEdit && (
+            <p className="text-xs text-muted-foreground max-w-56">
+              Prévia individual do kit indisponível nesta vitrine.
+            </p>
           )}
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saveDisabled}>
             {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
             Salvar
           </Button>
@@ -246,13 +269,13 @@ export default function AdminKitForm() {
         <CardHeader><CardTitle className="text-base">Identificação</CardTitle></CardHeader>
         <CardContent className="grid md:grid-cols-2 gap-4">
           <div className="space-y-2">
-            <Label>Nome *</Label>
-            <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value, slug: f.slug || slugify(e.target.value) }))} required />
+            <Label htmlFor="kit-name">Nome *</Label>
+            <Input id="kit-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value, slug: !f.slug || f.slug === slugify(f.name) ? slugify(e.target.value) : f.slug }))} required />
           </div>
           <div className="space-y-2">
-            <Label>Slug</Label>
-            <Input value={form.slug} onChange={(e) => setForm((f) => ({ ...f, slug: slugify(e.target.value) }))} placeholder="ex: kit-cha-de-bebe" />
-            {form.slug && <p className="text-[11px] text-muted-foreground">URL: /kit/{form.slug}</p>}
+            <Label htmlFor="kit-slug">Slug</Label>
+            <Input id="kit-slug" value={form.slug} onChange={(e) => setForm((f) => ({ ...f, slug: slugify(e.target.value) }))} placeholder="ex: kit-cha-de-bebe" />
+            {form.slug && <p className="text-[11px] text-muted-foreground">Identificador: {form.slug}</p>}
           </div>
           <div className="space-y-2 md:col-span-2">
             <Label>Descrição</Label>
@@ -339,7 +362,7 @@ export default function AdminKitForm() {
             {items.map((it, idx) => {
               const p = productMap.get(it.product_id);
               return (
-                <div key={it.product_id} className="flex items-center gap-3 rounded-md border p-2 bg-card">
+                <div key={it.product_id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 bg-card sm:flex-nowrap sm:gap-3">
                   <GripVertical className="h-4 w-4 text-muted-foreground" />
                   {p?.images?.[0] && (
                     <img src={p.images[0]} alt={p.name} className="h-10 w-10 rounded object-cover" loading="lazy" />
@@ -348,18 +371,20 @@ export default function AdminKitForm() {
                     <p className="text-sm font-medium truncate">{p?.name ?? "(produto removido)"}</p>
                     <p className="text-[11px] text-muted-foreground truncate">/{p?.slug}</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Label className="text-[11px] text-muted-foreground">Qtd</Label>
+                  <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto sm:flex-nowrap sm:gap-2">
+                    <Label htmlFor={`kit-quantity-${it.product_id}`} className="text-[11px] text-muted-foreground">Qtd</Label>
                     <Input
+                      id={`kit-quantity-${it.product_id}`}
                       type="number"
                       min={1}
+                      step={1}
                       value={it.quantity}
                       onChange={(e) => updateQty(it.product_id, Number(e.target.value))}
-                      className="h-8 w-20"
+                      className="h-11 w-16 min-w-0 sm:w-20"
                     />
-                    <Button type="button" variant="ghost" size="sm" onClick={() => move(idx, -1)} disabled={idx === 0}>↑</Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => move(idx, 1)} disabled={idx === items.length - 1}>↓</Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => removeProduct(it.product_id)}>
+                    <Button type="button" variant="ghost" size="icon" aria-label="Mover item para cima" onClick={() => move(idx, -1)} disabled={idx === 0}>↑</Button>
+                    <Button type="button" variant="ghost" size="icon" aria-label="Mover item para baixo" onClick={() => move(idx, 1)} disabled={idx === items.length - 1}>↓</Button>
+                    <Button type="button" variant="ghost" size="icon" aria-label="Remover produto do kit" onClick={() => removeProduct(it.product_id)}>
                       <Trash2 className="h-4 w-4 text-destructive" />
                     </Button>
                   </div>
@@ -371,23 +396,26 @@ export default function AdminKitForm() {
           <Separator />
 
           <div className="space-y-2">
-            <Label>Adicionar produto</Label>
+            <Label htmlFor="kit-product-search">Adicionar produto</Label>
+            {productsLoading && <p role="status" className="text-sm text-muted-foreground">Carregando catálogo…</p>}
+            {productsError && <p role="alert" className="text-sm text-destructive">Não foi possível carregar o catálogo. Salvar está bloqueado; recarregue e tente novamente.</p>}
             <div className="relative">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
+                id="kit-product-search"
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
                 placeholder="Buscar por nome ou slug..."
                 className="pl-8"
               />
             </div>
-            <div className="space-y-1 max-h-64 overflow-y-auto">
-              {availableProducts.map((p) => (
+            <div className="space-y-1 max-h-64 overflow-y-auto" aria-busy={productsLoading}>
+              {!productsError && availableProducts.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => addProduct(p.id)}
-                  className="w-full flex items-center gap-3 p-2 rounded-md hover:bg-muted text-left"
+                  className="w-full min-h-11 flex items-center gap-3 p-2 rounded-md hover:bg-muted text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   {p.images?.[0] && <img src={p.images[0]} alt={p.name} className="h-8 w-8 rounded object-cover" />}
                   <div className="flex-1 min-w-0">
@@ -397,7 +425,7 @@ export default function AdminKitForm() {
                   <Plus className="h-4 w-4 text-primary" />
                 </button>
               ))}
-              {availableProducts.length === 0 && (
+              {!productsLoading && !productsError && availableProducts.length === 0 && (
                 <p className="text-xs text-muted-foreground text-center py-3">
                   {productSearch ? "Nenhum produto encontrado." : "Comece a digitar para buscar produtos."}
                 </p>
@@ -409,9 +437,16 @@ export default function AdminKitForm() {
 
       <StickySaveBar
         saving={saving}
-        onSave={() => onSubmit({ preventDefault: () => {} } as React.FormEvent)}
+        disabled={saveDisabled}
+        onSave={() => formRef.current?.requestSubmit()}
         label="Salvar kit"
       />
     </form>
   );
+}
+
+// New and edit routes must not share a live draft or an already hydrated kit.
+export default function AdminKitRoute() {
+  const { id } = useParams();
+  return <AdminKitForm key={id ?? "new-kit"} />;
 }

@@ -379,3 +379,114 @@ A Rodada 1 não fez alterações, consultas administrativas ou validação manua
 - ESLint direcionado a `src/emp-orio/pages/admin/AdminLayout.tsx`: **PENDENTE**.
 - Inspeção visual real em 390px, 768px e 1440px: **PENDENTE**; nenhuma captura foi simulada.
 - A PR permanece Draft; sem merge e sem publicação em produção.
+## R1 — Consolidação de entrada e catálogo administrativo (01/12/2026)
+
+Checkpoint: `PAPELEMI-MULTISTORE-MASTER-FINAL-20261201`, item 18.5 autorizado pelo proprietário.
+Branch `feat/multistore-r1-consolidation-20261201`, base `5583ce115598b61dbe86eb2ad33a867d67c212b0` (PR #31, empilhada sobre #13).
+Main verificada em `74798fa131360e6ed388f538359e150a1e619578`: preservada, com 16 commits exclusivos (vitrine, SEO, documentação e pacote), cuja conciliação é requisito antes da integração definitiva. Não mesclar o stack diretamente em main.
+
+### Implementado (frontend, somente deltas)
+
+- Conferência de origem: os formulários Produto/Kit comparados com o ZIP validado e o Git Empório; a versão importada preserva o corpo funcional original e adapta namespaces/imports. Não reconstruir os módulos.
+- `src/routes/admin.tsx`: carga lazy client-only do motor administrativo original com estado de carregamento acessível; rota pública e robots noindex preservados. `src/routes/__root.tsx`: não montar providers de catálogo/carrinho público nas rotas admin, evitando a consulta pública desnecessária e duplicação de notificadores. A estrutura da vitrine permanece igual.
+- Rotas: 126 declarações explícitas de path (mais index), 107 destinos no menu executivo, nenhum destino ausente/duplicado no conjunto inspecionado. Produtos e kits conservam criação e edição no app original. Teste de links internos e match de URL direta.
+- `AdminProductForm.tsx`: não converte edição de registro ausente/erro em criação; carrega as relações originais (ocasiões, tags, segmentos e regra de pós-venda) antes de liberar edição; restaura rascunho apenas quando pronto; chave por registro e trava síncrona de envio. Payload, RPC, regras e consultas originais preservados.
+- `AdminKitForm.tsx`: edição bloqueada se o registro não carregar; erro do catálogo bloqueia salvamento; chave por registro evita reaproveitar o formulário de outro item. Busca tolerante a acentos/caixa, sem duplicar produto; preserva quantidade sugerida original e valida inteiro positivo. Corrige slug automático respeitando slug editado, alvos touch e labels; mantém composição/ordenação. A prévia /kit/:slug não existe na vitrine PapeLemi; não oferecer URL falsa (a prévia pública individual depende de integração real). `StickySaveBar.tsx`: botões explícitos não submetem implicitamente; kit usa requestSubmit nativo.
+- Componentes/helpers comuns de estados de editor (loading, indisponível, erro, pronto). Não criar dados simulados no runtime.
+- Mantido `AdminLayout.tsx` da PR #31. Nenhuma alteração em SQL, Supabase hospedado, migrations, RLS, RPCs, Storage, credenciais, permissões, flows de pagamento ou rotas da vitrine.
+
+### Gates executados localmente
+
+- Instalação com lock existente (`bun install --frozen-lockfile --ignore-scripts`); nenhuma dependência nova de projeto.
+- Vitest: **10 arquivos, 54 testes PASS**, incluindo 13 casos do editor original com mock de transporte somente nos testes; teste de route contract ampliado.
+- TypeScript: **PASS** nos dois tsconfigs (`tsconfig.order-integrity.json` e `tsconfig.emp-orio.json`).
+- `npm run build`: **PASS** client + server. `git diff --check`: PASS.
+- Lint: 0 erros/avisos nos novos componentes/helpers, rotas e testes e StickySaveBar. Os formulários importados têm 19 erros preexistentes de no-explicit-any (5 kit, 14 produto); baseline por stdin no SHA 5583ce1 confirmou os mesmos 19 erros, mais um warning de hook removido nesta alteração. Não mascarar nem desativar o gate; não há novos erros.
+- Chromium real local (141), viewport 390/768/1440, reduced-motion: URL direta /admin/kits/novo sem sessão → /admin/login, HTTP 200, noindex, scrollWidth igual ao viewport, zero pageerror. Sessão/fonte de dados fictícia **somente no harness de QA**, totalmente local, egress negado; todas as escritas bloqueadas (uma tentativa acessória bloqueada por sessão). Com sessão QA: kit pesquisou ORACAO, adicionou produto com qtd sugerida 3; produto de teste hidratou nome; scrollWidth 390/768/1440 em ambos, zero pageerror. Nenhum formulário enviado nem dado comercial consultado. Serviço local começou sem chave real, SSR confirmado; após separar providers, 0 logs de SUPABASE_SERVICE_ROLE_KEY ausente no smoke admin. Ainda há console warning de desenvolvimento do BrowserRouter dentro do TanStack (CatchNotFound/setState durante render); não confundir zero pageerror com zero warning. Validar navegação/back/forward no ambiente de integração e tratar se necessário.
+- QA não equivale a autenticação/autorizações reais, persistência, verificação de RLS ou homologação comercial. Checkout e produção não testados nesta rodada.
+
+### Feito / em andamento / bloqueado
+
+- Feito: deltas frontend implementados + gates locais acima; código apto a revisão em branch empilhada sobre PR #31.
+- Em andamento: publicar exclusivamente branch/PR Draft e observar CI/preview automático quando disponível. Não fazer merge nem deploy de produção nesta frente. Rollback do candidato: manter PR draft/fechar sem merge; preservar base 5583ce1.
+- Pendente: revisão e conciliação seletiva das 16 evoluções da main, resolver warnings de navegação e debt de tipagem quando pertinente; homologação real após gate de banco. Paridade original de personalizações suporta texto, cor, imagem e select em JSON existente; SKU/preço/estoque por combinação não comprovados no contrato atual. Não inventar novos campos. Kit original mantém protocolo update/insert + delete/insert de itens (não atômico); tratar atomicidade com frente de banco antes de homologação comercial.
+- R2 bloqueada até evidência documental do schema papelemi_engine e migrations aplicados no Supabase PapeLemi hospedado. R3 dependente de R2/migração/homologação e autorização de publicação. Nenhuma delas iniciada aqui.
+
+
+## R1.1 — Reconciliação seletiva da main e rotas públicas (01/12/2026)
+
+Checkpoint: `PAPELEMI-MULTISTORE-R1-PR34-2ED4EDE-SEO-ROUTES-20261201`.
+Branch: `feat/multistore-r1-consolidation-20261201`.
+PR: #34 (Draft, sem merge). HEAD: `2ed4ede2da40ecf431c81a0a5903728c7440e062`.
+
+### Feito
+- Portadas para a branch R1 as versões atuais da main da Home e páginas públicas: index, kits, loja, personalizados, contato, presentes, sobre, política de privacidade e termos; estilos editoriais correspondentes preservados.
+- Reaproveitados os helpers de canonical/social preview, Product JSON-LD sem Offer não confirmada e BreadcrumbList. AGENTS.md conciliado com a regra do motor e com o Owner override aprovado. Contratos de SEO, CRM, roadmap R21–R30 e padrão anti-genérico copiados.
+- Categoria e produto recuperaram SSR, canonical, metadados, JSON-LD e 404 real. Os loaders usam funções server-side do motor PapeLemi; a categoria ganhou função engine-backed de resumo/composição.
+- Sitemap consulta `getCatalog()` do motor, publica somente slugs válidos e únicos do catálogo retornado e responde 503/no-store em indisponibilidade. Nenhuma consulta direta ao schema public foi reintroduzida.
+- `src/lib/catalog-store.tsx` é byte-a-byte idêntico à versão da main; nenhuma cópia foi necessária. O contrato de `shop.functions.ts` original do motor foi preservado e recebeu somente duas funções de leitura de categoria para SSR.
+- Testes de build: 3 arquivos, 17/17 PASS (7 testes de rotas engine-backed, 6 de Product/Breadcrumb JSON-LD, 4 de social preview). Build client/server Vercel READY. Status Vercel SUCCESS no SHA acima.
+- Preview: https://papelemi-akvna0gms-msolus.vercel.app — deployment `dpl_BirWMwKdfVQL397aKst1CfdzdstR`.
+
+### Limites e pendências
+- A reconciliação de conteúdo é seletiva, não um merge de histórico: a branch continua 16 commits atrás da main. Não fazer merge direto nem rebase/force-push; a conciliação de ancestralidade do stack #13 → #31 → #34 continua pendente.
+- `public/social-preview.png` permanece na main e deve ser preservado na integração final; o helper usa a URL canônica de produção, que continua no deployment main READY. Não houve upload binário nesta branch.
+- O teste legado de catálogo da main dependia de consultas diretas ao schema public; foi substituído nesta branch por `src/lib/catalog-routes.test.tsx` com fixtures das funções engine-backed. `bun.lock` ainda precisa de reconciliação seletiva com a main, sem descartar dependências do motor Empório; o build atual instalou 1.034 pacotes e passou.
+- Nenhuma migration, SQL, schema, RLS, RPC, Auth, Storage, seed ou dado hospedado foi alterado. CI local/efêmero não prova aplicação de schema remoto.
+- R2 continua bloqueada pela confirmação documental de que o schema/migrations foram aplicados no Supabase PapeLemi hospedado. R3 e publicação de produção não autorizadas nesta rodada.
+
+### Produção preservada
+Deployment oficial continua READY em `dpl_9WXyCgcwojKHWGQAWBnNeiH1jffH`, SHA main `74798fa131360e6ed388f538359e150a1e619578`. O preview R1 não foi promovido nem associado a domínio de produção.
+
+
+## R1.2 — conciliação final do conteúdo da main e ativos (01/12/2026)
+
+Checkpoint: `PAPELEMI-MULTISTORE-R1-R11-ASSET-LOCK-40119AF-20261201`.
+Branch: `feat/multistore-r1-consolidation-20261201`; PR #34 permanece Draft, base PR #31, sem merge.
+HEAD de código: `40119af873344476690667e27d058675ed9397ce`.
+
+### Conciliação confirmada
+- Os 16 commits exclusivos da main desde o merge-base `f29417de` foram revisados individualmente. Seus deltas de conteúdo foram portados seletivamente para a branch R1: Home e páginas públicas, SEO/JSON-LD/BreadcrumbList, SSR/404, sitemap, contratos/documentação e regras operacionais.
+- `public/social-preview.png` foi copiado como blob binário; SHA de blob idêntico à main: `e54b1eab87b82b54fe5584fc6548c42c22698250`.
+- `src/lib/catalog-store.tsx` está byte-a-byte idêntico à main. Rotas públicas não ligadas ao motor também estão byte-a-byte idênticas. As diferenças restantes em `AGENTS.md`, `package.json`, `shop.functions.ts`, produto/categoria/sitemap e testes são intencionais: preservar o owner override, dependências do motor, consultas server-side a `papelemi_engine` e testes engine-backed.
+- `bun.lock` não deve ser substituído pelo da main. Todos os dependencies/devDependencies da main estão presentes na branch; a branch mantém 37 dependências e 5 devDependencies adicionais do motor Empório. Entre 712 pacotes compartilhados, 707 registros são idênticos; cinco resoluções de versão são diferentes (d3-color, d3-format, d3-path, d3-time-format e nanoid, com alias `postcss/nanoid` preservando nanoid 3 para PostCSS). O build com lock atual passou.
+- A divergência histórica permanece: main tem 16 commits que não são ancestrais da branch, e a branch tem 180 commits exclusivos desde o merge-base. Isso é divergência de ancestralidade, não uma lista de 16 arquivos ainda faltantes. Não rebasear, force-push ou alterar a cadeia #8 → #12 → #13 → #31 → #34; a integração continua empilhada.
+
+### Gates e publicação
+- Vercel Preview READY para HEAD `40119af873344476690667e27d058675ed9397ce`: https://papelemi-iab0v3hs5-msolus.vercel.app — deployment `dpl_FcnbHJ1rWiERFh2mfHhhhwXfHJ6d`.
+- Build do preview executou Vitest antes do Vite: 3 arquivos, 17/17 testes PASS; 9.512 módulos transformados; status Vercel SUCCESS.
+- O aviso de desenvolvimento de `vite-tsconfig-paths` permanece não bloqueante. Não foi executado smoke visual autenticado no navegador nesta micro-rodada.
+- Produção permanece READY no deployment `dpl_9WXyCgcwojKHWGQAWBnNeiH1jffH`, SHA main `74798fa131360e6ed388f538359e150a1e619578`; nenhum alias de produção foi movido.
+
+### Pendências e limites
+- PR #34 segue Draft, sem merge. A ancestralidade deve ser integrada na ordem da cadeia empilhada; não abrir PR substituta.
+- PR #33 (DB-R3) é somente pacote de revisão: seus patches/migrations ficam fora de `supabase/migrations` e não foram aplicados ao Supabase hospedado. Não confundir replay local com aplicação remota.
+- R2 segue bloqueada até confirmação read-only e documental do estado hospedado do schema `papelemi_engine`, migrations e ACLs. R3/produção não iniciadas.
+- Nenhuma DDL, migration, RLS, RPC, Auth, Storage, seed ou dado hospedado foi alterado nesta rodada.
+
+
+## R1.3 — gate remoto do motor Supabase (somente leitura, 01/12/2026)
+
+Projeto alvo: `gpdpfoxpbferjwbppcmb` (`papelemi-2026`), conexão PapeLemi. Projeto `ACTIVE_HEALTHY`, PostgreSQL 17.12.
+
+### Evidência remota observada
+- `list_migrations`: 10 migrations hospedadas; última `20261125215901_lock_shipping_provider_credentials`.
+- `list_tables`: apenas objetos do schema `public` listados; nenhum objeto de `papelemi_engine` ou `papelemi_private`.
+- SELECT read-only em `pg_namespace`, `pg_class`, `pg_proc` e `supabase_migrations.schema_migrations`: `to_regnamespace('papelemi_engine') = NULL`, `to_regnamespace('papelemi_private') = NULL`, zero relações/funções do engine, última migration `20261125215901`.
+- O estado do schema hospedado não corresponde ao clone de runtime da PR #13. Build Preview READY não significa motor disponível em runtime; chamadas do engine devem permanecer fail-closed.
+
+### Migrations versionadas na branch, ainda ausentes no remoto
+1. `20261125220000_add_order_360_operations.sql`
+2. `20261125223000_add_catalog_lifecycle_management.sql`
+3. `20261126000000_create_papelemi_engine_schema.sql`
+4. `20261126001000_replay_emporio_drizzle_operational_schema.sql`
+5. `20261126010000_bootstrap_papelemi_engine_admin.sql`
+6. `20261126015000_extend_papelemi_engine_storefront_contract.sql`
+7. `20261126020000_seed_papelemi_engine_with_store_data.sql`
+
+### Pré-requisitos e bloqueio
+- A branch também contém `20261125082500_restrict_order_table_to_server_role.sql`, enquanto o remoto registra `20261125082207`. PR #33 documenta a comparação normalizada byte-equivalente e a proposta de renomear no Git, sem duplicar migration nem usar `migration repair`.
+- PR #33 (`docs/db-r3-engine-preparation-20261201`) permanece pacote de revisão: patches e SQL propostos fora de `supabase/migrations`/tests ativos. Não foram aplicados no remoto.
+- A aplicação exige revisão humana do pacote DB-R3, replay local, backup/rollback comprovados, homologação de ACLs/telemetria e autorização explícita `APLICAR-ENGINE-PAPELEMI` prevista no README da PR #33.
+- R2 (login/shell sobre o motor real), seed e homologação comercial permanecem bloqueados. Não aplicar migrations, seed, DDL, RLS, RPC, Auth, Storage ou Data API nesta rodada.
+- Nenhuma leitura do Supabase de origem Empório foi feita; a única fonte do motor continua sendo o repositório versionado.
