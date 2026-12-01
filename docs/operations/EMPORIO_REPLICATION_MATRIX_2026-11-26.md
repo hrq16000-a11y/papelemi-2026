@@ -411,3 +411,29 @@ Main verificada em `74798fa131360e6ed388f538359e150a1e619578`: preservada, com 1
 - Em andamento: publicar exclusivamente branch/PR Draft e observar CI/preview automático quando disponível. Não fazer merge nem deploy de produção nesta frente. Rollback do candidato: manter PR draft/fechar sem merge; preservar base 5583ce1.
 - Pendente: revisão e conciliação seletiva das 16 evoluções da main, resolver warnings de navegação e debt de tipagem quando pertinente; homologação real após gate de banco. Paridade original de personalizações suporta texto, cor, imagem e select em JSON existente; SKU/preço/estoque por combinação não comprovados no contrato atual. Não inventar novos campos. Kit original mantém protocolo update/insert + delete/insert de itens (não atômico); tratar atomicidade com frente de banco antes de homologação comercial.
 - R2 bloqueada até evidência documental do schema papelemi_engine e migrations aplicados no Supabase PapeLemi hospedado. R3 dependente de R2/migração/homologação e autorização de publicação. Nenhuma delas iniciada aqui.
+
+
+## R1.1 — Reconciliação seletiva da main e rotas públicas (01/12/2026)
+
+Checkpoint: `PAPELEMI-MULTISTORE-R1-PR34-2ED4EDE-SEO-ROUTES-20261201`.
+Branch: `feat/multistore-r1-consolidation-20261201`.
+PR: #34 (Draft, sem merge). HEAD: `2ed4ede2da40ecf431c81a0a5903728c7440e062`.
+
+### Feito
+- Portadas para a branch R1 as versões atuais da main da Home e páginas públicas: index, kits, loja, personalizados, contato, presentes, sobre, política de privacidade e termos; estilos editoriais correspondentes preservados.
+- Reaproveitados os helpers de canonical/social preview, Product JSON-LD sem Offer não confirmada e BreadcrumbList. AGENTS.md conciliado com a regra do motor e com o Owner override aprovado. Contratos de SEO, CRM, roadmap R21–R30 e padrão anti-genérico copiados.
+- Categoria e produto recuperaram SSR, canonical, metadados, JSON-LD e 404 real. Os loaders usam funções server-side do motor PapeLemi; a categoria ganhou função engine-backed de resumo/composição.
+- Sitemap consulta `getCatalog()` do motor, publica somente slugs válidos e únicos do catálogo retornado e responde 503/no-store em indisponibilidade. Nenhuma consulta direta ao schema public foi reintroduzida.
+- `src/lib/catalog-store.tsx` é byte-a-byte idêntico à versão da main; nenhuma cópia foi necessária. O contrato de `shop.functions.ts` original do motor foi preservado e recebeu somente duas funções de leitura de categoria para SSR.
+- Testes de build: 3 arquivos, 17/17 PASS (7 testes de rotas engine-backed, 6 de Product/Breadcrumb JSON-LD, 4 de social preview). Build client/server Vercel READY. Status Vercel SUCCESS no SHA acima.
+- Preview: https://papelemi-akvna0gms-msolus.vercel.app — deployment `dpl_BirWMwKdfVQL397aKst1CfdzdstR`.
+
+### Limites e pendências
+- A reconciliação de conteúdo é seletiva, não um merge de histórico: a branch continua 16 commits atrás da main. Não fazer merge direto nem rebase/force-push; a conciliação de ancestralidade do stack #13 → #31 → #34 continua pendente.
+- `public/social-preview.png` permanece na main e deve ser preservado na integração final; o helper usa a URL canônica de produção, que continua no deployment main READY. Não houve upload binário nesta branch.
+- O teste legado de catálogo da main dependia de consultas diretas ao schema public; foi substituído nesta branch por `src/lib/catalog-routes.test.tsx` com fixtures das funções engine-backed. `bun.lock` ainda precisa de reconciliação seletiva com a main, sem descartar dependências do motor Empório; o build atual instalou 1.034 pacotes e passou.
+- Nenhuma migration, SQL, schema, RLS, RPC, Auth, Storage, seed ou dado hospedado foi alterado. CI local/efêmero não prova aplicação de schema remoto.
+- R2 continua bloqueada pela confirmação documental de que o schema/migrations foram aplicados no Supabase PapeLemi hospedado. R3 e publicação de produção não autorizadas nesta rodada.
+
+### Produção preservada
+Deployment oficial continua READY em `dpl_9WXyCgcwojKHWGQAWBnNeiH1jffH`, SHA main `74798fa131360e6ed388f538359e150a1e619578`. O preview R1 não foi promovido nem associado a domínio de produção.
