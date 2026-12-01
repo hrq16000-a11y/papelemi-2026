@@ -247,3 +247,135 @@ A PR #15 foi revisada contra o motor copiado. Ela deve permanecer aberta e em Dr
 Comentário de revisão registrado na [PR #15](https://github.com/hrq16000-a11y/papelemi-2026/pull/15#issuecomment-7183807569).
 
 **Decisão:** preservar #15 e #16, mas portar apenas o que ainda falta no motor original. Não criar uma segunda fonte de pedidos no schema público e não substituir a rota administrativa original.
+
+## 13. Rodada 1 — paridade visual do shell administrativo (2026-12-01)
+
+**Branch de trabalho:** `feat/papelemi-admin-ui-parity-r1-20261201`  
+**Base da rodada:** `feat/catalog-admin-parity-01-20261125` — SHA `a2917faf54ff2c39d2f2dc2e84dd70e152614283`  
+**HEAD do primeiro commit de implementação:** `72e81b0387e89680a8aa6a374660861fee5a4052`  
+**Escopo:** frontend do shell administrativo; sem alteração de backend.
+
+### Diagnóstico do shell existente
+
+O `AdminLayout.tsx` já preservava a estrutura original da Empório, a sidebar de 256px, a navegação hierárquica, a pesquisa, o modo avançado, o logout e o tema PapeLemi. A comparação com o arquivo original da Empório confirmou que a estrutura base havia sido transferida, não precisava ser reconstruída.
+
+Foram identificados pontos de experiência a corrigir:
+- O drawer mobile era implementado manualmente com overlay e transformação CSS, sem gerenciamento modal de foco/teclado.
+- O título do cabeçalho mobile dizia apenas “Admin”.
+- Não havia breadcrumb global no shell.
+- A área principal dependia do scroll da página, em vez de possuir uma região de rolagem independente.
+- O estado ativo da navegação reconhecia somente a rota exata, não rotas filhas.
+
+### Implementado nesta rodada
+
+- Reutilizado o componente Radix Sheet já existente em `src/emp-orio/components/ui/sheet.tsx` para o drawer mobile, incluindo gestão de foco, fechamento por Escape e clique externo.
+- Mantida a sidebar desktop fixa com largura de 256px e navegação com scroll próprio.
+- Estruturado o shell em altura de viewport, com scroll independente para o conteúdo principal.
+- Identidade PapeLemi explicitada no cabeçalho mobile.
+- Breadcrumbs adicionados com o componente já existente em `src/emp-orio/components/ui/breadcrumb.tsx`, derivados da navegação canônica.
+- Melhorados estados ativos, foco visível, rótulos acessíveis e fechamento do drawer após navegação.
+- Exibida a conta autenticada no rodapé do menu e mantido o logout existente.
+
+### Arquivos alterados
+
+- `src/emp-orio/pages/admin/AdminLayout.tsx`
+
+### Preservação e limites
+
+- Nenhum SQL, migration, RLS, policy, trigger, RPC, Edge Function, autenticação, contrato de API, consulta ou mutação foi alterado nesta rodada.
+- Nenhum módulo de negócio (Dashboard, Produtos, Categorias, Pedidos ou Clientes) foi modificado.
+- `AdminMotionPreference` e suas chamadas existentes foram preservadas sem alteração.
+- Nenhuma dependência foi instalada.
+- PR #13 e sua branch de trabalho permanecem intactas.
+
+### Validação e pendências
+
+- Revisão estática do diff e confirmação dos componentes Sheet/Breadcrumb já existentes concluídas.
+- O primeiro status Vercel foi **pending** e, após a conclusão do build automático, passou a **failure** por erro sintático na expressão do matcher de rota; a correção está registrada abaixo.
+- No HEAD `6d1016065537d5fc15a06616c70d1fe6ff194678`, o CI comprovou TypeScript com `tsconfig.order-integrity.json` e `tsconfig.emp-orio.json` e o Preview Vercel está READY. O lint do workflow não inclui `AdminLayout.tsx`; o lint específico desse arquivo e a inspeção visual autenticada em 390px/768px/1440px continuam pendentes.
+- A rodada não identificou nem criou dependências novas de backend. A prontidão de dados dos módulos permanece fora do escopo e será tratada somente na Rodada 2, sem mocks comerciais.
+- Próxima etapa: revisão humana do diff desta PR empilhada. Não iniciar Rodada 2, não fazer merge e não publicar em produção sem nova autorização.
+
+
+### Atualização de validação — correção do preview (2026-12-01)
+
+O primeiro preview automático do HEAD documental `9f40e882918e7150875a37f353428da8c6c6d3e6` falhou no build por um erro sintático no predicado de rota de `AdminLayout.tsx`: uma template string escapada foi gravada com barras invertidas literais, gerando `Invalid Unicode escape sequence` na linha 52. **Não foi falha por limite de implantações.**
+
+A expressão foi corrigida para concatenação simples de strings, sem alterar a regra de navegação. A correção e a atualização documental original foram agrupadas em um único commit para evitar disparos redundantes. O HEAD posterior `6d1016065537d5fc15a06616c70d1fe6ff194678` tem Preview Vercel **READY**. O CI posterior comprovou TypeScript nos dois tsconfigs do projeto; o lint padrão do workflow não incluiu `AdminLayout.tsx`, portanto o lint específico do arquivo e a inspeção visual autenticada permanecem pendentes.
+
+### Auditoria final do shell — cobertura de navegação (2026-12-01)
+
+Na revisão final do `AdminLayout.tsx` contra os 51 nomes de ícones declarados em `EXECUTIVE_NAV`, foram identificados cinco ícones sem mapeamento no shell: `CreditCard`, `Archive`, `LayoutGrid`, `Globe`, `Gauge`. Eles estavam caindo silenciosamente no ícone genérico `Sparkles`. O mapa foi completado com os ícones Lucide correspondentes.
+
+Também foi corrigida a atualização dos grupos colapsáveis: quando a rota muda para um item de outro grupo ou para outro item do mesmo grupo, o grupo que contém a rota ativa agora é expandido automaticamente. A ação manual de recolher o grupo continua disponível enquanto a rota não muda.
+
+#### Matriz de responsividade — verificação estrutural do código
+
+| Viewport | Comportamento previsto no código | Estado de inspeção visual |
+|---|---|---|
+| 390px | Header mobile + drawer Radix de 256px, limitado à largura disponível; conteúdo sem largura mínima forçada | Pendente de navegador autenticado |
+| 768px | Header mobile + drawer; sidebar desktop ainda oculta abaixo do breakpoint `lg` | Pendente de navegador autenticado |
+| 1440px | Sidebar fixa de 256px; conteúdo deslocado por `lg:ml-64`; scroll próprio do conteúdo | Pendente de navegador autenticado |
+
+Esta matriz confirma a estrutura declarada nas classes Tailwind, não substitui captura/inspeção real nem certifica ausência de overflow em módulos filhos.
+
+#### Navegação e pendências de backend
+
+O shell contém rotas de comércio, conteúdo, SEO, analytics, configurações e módulos experimentais. O shell não faz consultas diretas ao banco e não foi possível atribuir com segurança uma dependência de tabela/coluna a cada rota sem abrir a lógica interna de cada módulo — trabalho explicitamente reservado à Rodada 2.
+
+A matriz de integração vigente nesta branch registra:
+- Produtos/categorias/estoque/clientes/pedidos/personalizações/fretes: copiados e parcialmente adaptados/conectados, ainda sem homologação operacional.
+- Pagamentos e relatórios/SEO/analytics: conexão não comprovada.
+- Automações/Edge Functions: código transferido, mas nenhuma Edge Function implantada.
+- Schema hospedado `papelemi_engine`: a documentação da integração registra que as migrations candidatas ainda não foram aplicadas ao Supabase hospedado.
+
+**Decisão da Rodada 1:** não esconder, desativar nem substituir rotas por mocks; nenhum fallback comercial foi inventado. A Rodada 2 deverá mapear cada módulo para tabelas/colunas/RPCs existentes e, quando necessário, inserir empty state/skeleton informativo sem simular dados.
+
+#### Resultado de escopo
+
+- Arquivos de runtime alterados continuam restritos a `src/emp-orio/pages/admin/AdminLayout.tsx`.
+- Arquivo adicional é apenas esta documentação operacional.
+- Nenhum backend, contrato, módulo de negócio ou configuração de ambiente foi alterado.
+- Inspeção visual autenticada continua pendente; não declarar a Rodada 1 100% homologada até essa etapa.
+### Evidências reconciliadas — PR #31 / HEAD 6d101606 (2026-12-01)
+
+Fonte: [GitHub Actions run 46589743373](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46589743373), logs dos jobs e check-runs do SHA `6d1016065537d5fc15a06616c70d1fe6ff194678`.
+
+#### Checks exibidos pela PR (6 no total)
+
+| Check | Resultado | Evidência |
+|---|---|---|
+| Vercel deployment | SUCCESS | [Deployment READY](https://vercel.com/msolus/papelemi/2hFhtBqPrZUSkLJYCmnDF1LzMatF) |
+| Vercel Preview Comments | SUCCESS | 0 feedbacks não resolvidos |
+| Tests, targeted lint and TypeScript | SUCCESS | Job `142444359418` |
+| Replay PapeLemi migrations and verify tenant schema | SUCCESS | Job `142444359907` |
+| Reconstruct Emporio schema locally | SKIPPED | Condição da branch não satisfeita |
+| Supabase Preview | SKIPPED | Branch sem Supabase Preview associado |
+
+Resumo: **4 SUCCESS, 2 SKIPPED, 0 FAILURE, 0 PENDING**. Os SKIPPED não são aprovados; apenas não foram executados.
+
+#### Saída real do job de qualidade
+
+- Testes: `bun run test` — **9 arquivos e 39 testes aprovados**.
+- Lint executado pelo workflow: `bunx eslint --rule 'prettier/prettier: off'` sobre a lista preexistente de arquivos do workflow. Resultado: **0 erros, 1 warning** em `src/lib/cart.tsx:28:17` (`react-refresh/only-export-components`).
+- Limite importante: a lista de lint não contém `src/emp-orio/pages/admin/AdminLayout.tsx`. Portanto, o check de lint geral passou, mas **o lint específico do arquivo alterado ainda não foi executado**.
+- TypeScript executado: `bunx tsc --noEmit -p tsconfig.order-integrity.json && bunx tsc --noEmit -p tsconfig.emp-orio.json` — etapa SUCCESS, sem diagnósticos. O segundo tsconfig inclui `src/emp-orio/**/*.ts` e `src/emp-orio/**/*.tsx`, incluindo `AdminLayout.tsx`.
+- Não foi executado o comando bare `tsc --noEmit` sem `-p`; a evidência disponível é exatamente a execução com os dois tsconfigs acima.
+
+#### Build e ciclo de falha/correção
+
+- Primeiro preview do HEAD documental `9f40e882918e7150875a37f353428da8c6c6d3e6`: FAILURE por `Invalid Unicode escape sequence` na linha 52 de `AdminLayout.tsx`. A causa foi uma template string escapada gravada com barras invertidas literais no predicado de rota.
+- Correção: trocar a expressão por concatenação simples de strings, preservando a regra de navegação. Não foi falha de limite de deployments.
+- Preview do HEAD atual `6d1016065537d5fc15a06616c70d1fe6ff194678`: **READY** — https://papelemi-j2pu5adir-msolus.vercel.app.
+
+#### Banco de dados — delimitação correta
+
+A Rodada 1 não fez alterações, consultas administrativas ou validação manual em banco hospedado. O workflow `.github/workflows/papelemi-quality.yml` é idêntico ao da branch-base da PR #13 (mesmo blob SHA `588e8cb0e2883df62f718ef1acbe1787cc8954e3`) e contém um job herdado de CI que, automaticamente, executou Supabase efêmero/local no runner: `supabase start`, `supabase db reset --local --no-seed --yes`, `supabase test db` e `supabase stop`. O job passou; nenhum Supabase hospedado foi acessado ou alterado. Isso é evidência do CI herdado, não trabalho de banco da Rodada 1.
+
+#### Pendências de homologação
+
+- TypeScript dos dois projetos: **VALIDADO por CI**.
+- Lint geral configurado no workflow: **VALIDADO por CI**, com 1 warning não relacionado ao arquivo alterado.
+- ESLint direcionado a `src/emp-orio/pages/admin/AdminLayout.tsx`: **PENDENTE**.
+- Inspeção visual real em 390px, 768px e 1440px: **PENDENTE**; nenhuma captura foi simulada.
+- A PR permanece Draft; sem merge e sem publicação em produção.
