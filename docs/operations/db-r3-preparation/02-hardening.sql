@@ -190,7 +190,7 @@ CREATE OR REPLACE FUNCTION "papelemi_engine"."catalog_security_status"() RETURNS
 CREATE OR REPLACE FUNCTION "papelemi_engine"."retry_image_processing_job"("_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
-    AS $ BEGIN IF NOT (papelemi_engine.has_role(auth.uid(),'admin') OR papelemi_engine.has_role(auth.uid(),'editor')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF; UPDATE papelemi_engine.image_processing_jobs SET status='pending',attempts=0,error=NULL,processed_at=NULL WHERE id=_id AND status IN ('error','retry'); IF NOT FOUND THEN RAISE EXCEPTION 'Job is not eligible for retry'; END IF; END; $$;
+    AS $function$ BEGIN IF NOT (papelemi_engine.has_role(auth.uid(),'admin') OR papelemi_engine.has_role(auth.uid(),'editor')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF; UPDATE papelemi_engine.image_processing_jobs SET status='pending',attempts=0,error=NULL,processed_at=NULL WHERE id=_id AND status IN ('error','retry'); IF NOT FOUND THEN RAISE EXCEPTION 'Job is not eligible for retry'; END IF; END; $function$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."save_product_full"("_payload" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
