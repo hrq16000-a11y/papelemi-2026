@@ -1,0 +1,750 @@
+--- a/src/emp-orio/lib/analytics.ts
++++ b/src/emp-orio/lib/analytics.ts
+@@ -141,33 +141,7 @@
+ // (tabela pdp_funnel_events) para o painel admin de funil.
+ // ============================================================================
+ 
+-const FUNNEL_EVENTS = new Set([
+-  "pdp_sticky_view",
+-  "pdp_quick_summary_view",
+-  "pdp_whatsapp_click",
+-  "whatsapp_click_confirmed",
+-  "exit_popup_open",
+-  "exit_popup_blocked",
+-  "exit_popup_close",
+-  "exit_popup_whatsapp_click",
+-  "pdp_favorite_toggle",
+-]);
+-
+-const SESSION_KEY = "__pdp_funnel_sid__";
+-const getSessionId = (): string => {
+-  if (typeof window === "undefined") return "ssr";
+-  try {
+-    let sid = sessionStorage.getItem(SESSION_KEY);
+-    if (!sid) {
+-      sid = (crypto?.randomUUID?.() ?? `sid_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+-      sessionStorage.setItem(SESSION_KEY, sid);
+-    }
+-    return sid;
+-  } catch {
+-    return "no_storage";
+-  }
+-};
+-
++// DB-R3: optional anonymous funnel ingestion is suspended.
+ export interface FunnelPayload {
+   source?: string;
+   product_slug?: string;
+@@ -175,83 +149,6 @@
+   personalized?: boolean;
+   [k: string]: any;
+ }
+-
+-/**
+- * Fila de eventos do funil — batch + keepalive para nunca bloquear a UI.
+- *
+- * Antes: cada chamada fazia um POST imediato e aguardado pelo navegador,
+- * o que travava cliques/navegações quando o backend respondia em 5–25s.
+- * Agora: enfileiramos em memória, flush a cada 4s, ao atingir 10 eventos,
+- * ou quando a aba é escondida/descarregada (com fetch keepalive).
+- */
+-const FUNNEL_QUEUE: any[] = [];
+-let funnelFlushTimer: ReturnType<typeof setTimeout> | null = null;
+-const FUNNEL_FLUSH_MS = 4000;
+-const FUNNEL_MAX_BATCH = 10;
+-
+-function flushFunnelQueue(useKeepalive = false) {
+-  if (!hasOptionalConsent()) {
+-    FUNNEL_QUEUE.length = 0;
+-    if (funnelFlushTimer) { clearTimeout(funnelFlushTimer); funnelFlushTimer = null; }
+-    return;
+-  }
+-  if (typeof window === "undefined") return;
+-  if (FUNNEL_QUEUE.length === 0) return;
+-  const batch = FUNNEL_QUEUE.splice(0, FUNNEL_QUEUE.length);
+-  if (funnelFlushTimer) { clearTimeout(funnelFlushTimer); funnelFlushTimer = null; }
+-
+-  // Envia via RPC SECURITY DEFINER `track_pdp_funnel_batch`. O INSERT direto
+-  // foi revogado de anon/authenticated para impedir flood público da tabela.
+-  const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/rpc/track_pdp_funnel_batch`;
+-  const apikey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+-  try {
+-    void fetch(url, {
+-      method: "POST",
+-      headers: {
+-        "Content-Type": "application/json",
+-        apikey,
+-        Authorization: `Bearer ${apikey}`,
+-        Prefer: "return=minimal",
+-      },
+-      body: JSON.stringify({ _events: batch }),
+-      keepalive: useKeepalive, // garante envio em pagehide/unload
+-    }).catch(() => { /* fire-and-forget */ });
+-  } catch { /* noop */ }
+-}
+-
+-if (typeof window !== "undefined") {
+-  const onHide = () => flushFunnelQueue(true);
+-  window.addEventListener("pagehide", onHide);
+-  window.addEventListener("visibilitychange", () => {
+-    if (document.visibilityState === "hidden") onHide();
+-  });
+-}
+-
+-export const trackFunnelEvent = (name: string, payload: FunnelPayload = {}) => {
+-  if (!hasOptionalConsent()) return;
+-  if (typeof location !== 'undefined' && isTrackingPath(location.pathname)) return;
+-  event(name, payload);
+-  if (!FUNNEL_EVENTS.has(name)) return;
+-  if (typeof window === "undefined") return;
+-
+-  const { source, product_slug, quantity, personalized, ...rest } = sanitizeDiagnosticValue(payload) as FunnelPayload;
+-  FUNNEL_QUEUE.push({
+-    event_name: name,
+-    source: source ?? null,
+-    product_slug: product_slug ?? null,
+-    quantity:
+-      typeof quantity === "number" ? Math.max(0, Math.min(99999, Math.floor(quantity))) : null,
+-    personalized: typeof personalized === "boolean" ? personalized : null,
+-    session_id: getSessionId(),
+-    meta: Object.keys(rest).length ? (rest as any) : null,
+-  });
+-
+-  if (FUNNEL_QUEUE.length >= FUNNEL_MAX_BATCH) {
+-    flushFunnelQueue(false);
+-    return;
+-  }
+-  if (!funnelFlushTimer) {
+-    funnelFlushTimer = setTimeout(() => flushFunnelQueue(false), FUNNEL_FLUSH_MS);
+-  }
++export const trackFunnelEvent = (_name: string, _payload: FunnelPayload = {}) => {
++  // Intentionally no network, session ID, queue or external funnel event.
+ };
+-
+--- a/src/emp-orio/hooks/useVisitorTracking.ts
++++ b/src/emp-orio/hooks/useVisitorTracking.ts
+@@ -1,164 +1,5 @@
+-// Optional visitor analytics starts only after explicit consent.
+-import { useEffect, useRef } from "react";
+-import { useLocation, useParams } from "react-router-dom";
+-import { parseUA } from "@/emp-orio/lib/uaParser";
+-import { redactTrackingText } from '@/emp-orio/lib/tracking-privacy';
+-import { hasOptionalConsent, useCookieConsent } from '@/emp-orio/lib/cookie-consent';
+-import { getVisitorIdentity } from '@/emp-orio/lib/visitor';
++// DB-R3: anonymous visitor telemetry is suspended. Local consent still works.
+ export { getConsentStatus, recordConsent } from '@/emp-orio/lib/cookie-consent';
+-
+-const ENDPOINT = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/track-visit`;
+-
+-async function send(payload: Record<string, unknown>, useBeacon = false) {
+-  if (!hasOptionalConsent()) return;
+-  const identity = await getVisitorIdentity();
+-  if (!identity || !hasOptionalConsent()) return;
+-  const body = JSON.stringify({ ...payload, ...identity });
+-  if (useBeacon && navigator.sendBeacon) {
+-    navigator.sendBeacon(ENDPOINT, new Blob([body], { type: "application/json" }));
+-    return;
+-  }
+-  fetch(ENDPOINT, {
+-    method: "POST",
+-    headers: { "Content-Type": "application/json" },
+-    body,
+-    keepalive: true,
+-  }).catch(() => { /* silencioso */ });
++export function useVisitorTracking() {
++  // Intentionally no device fingerprint, timer, fetch or beacon.
+ }
+-
+-function buildDevicePayload() {
+-  const ua = navigator.userAgent;
+-  const uaInfo = parseUA(ua);
+-  return {
+-    ...uaInfo,
+-    screen_w: window.screen.width,
+-    screen_h: window.screen.height,
+-    viewport_w: window.innerWidth,
+-    viewport_h: window.innerHeight,
+-    pixel_ratio: window.devicePixelRatio,
+-    color_depth: window.screen.colorDepth,
+-    language: navigator.language,
+-    languages: navigator.languages?.slice(0, 5),
+-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+-    touch_support: "ontouchstart" in window,
+-  };
+-}
+-
+-export function useVisitorTracking() {
+-  const consent = useCookieConsent();
+-  const location = useLocation();
+-  const params = useParams<{ slug?: string }>();
+-  const initialized = useRef(false);
+-  const pageStart = useRef<number>(Date.now());
+-  const lastHeartbeatAt = useRef<number>(Date.now()); // base para cálculo de delta
+-  const lastPath = useRef<string>("");
+-
+-  // INIT — captura device + UTM + referrer (1x por carregamento)
+-  useEffect(() => {
+-    if (consent !== 'accepted') { initialized.current = false; lastPath.current = ''; return; }
+-    if (initialized.current) return;
+-    initialized.current = true;
+-
+-    // Admin é exceção: continua sem trackear
+-    if (location.pathname.startsWith("/admin")) return;
+-
+-    const search = new URLSearchParams(window.location.search);
+-    send({
+-      event: "init",
+-      device: buildDevicePayload(),
+-      utm: {
+-        utm_source: search.get("utm_source"),
+-        utm_medium: search.get("utm_medium"),
+-        utm_campaign: search.get("utm_campaign"),
+-        utm_term: search.get("utm_term"),
+-        utm_content: search.get("utm_content"),
+-      },
+-      referrer: redactTrackingText(document.referrer) || null,
+-      landing_path: redactTrackingText(location.pathname),
+-    });
+-  }, [consent, location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+-
+-  // PAGEVIEW + flush de heartbeat ao mudar de rota
+-  useEffect(() => {
+-    if (consent !== 'accepted') return;
+-    if (location.pathname.startsWith("/admin")) return;
+-
+-    // Flush do delta acumulado na página anterior antes de virar
+-    if (lastPath.current && lastPath.current !== location.pathname) {
+-      const deltaMs = Date.now() - lastHeartbeatAt.current;
+-      const delta = Math.max(1, Math.floor(deltaMs / 1000));
+-      send({
+-        event: "heartbeat",
+-        delta_seconds: delta,
+-        scroll_depth: Math.round((window.scrollY / Math.max(document.body.scrollHeight - window.innerHeight, 1)) * 100),
+-      });
+-    }
+-
+-    pageStart.current = Date.now();
+-    lastHeartbeatAt.current = Date.now();
+-    const fromPath = lastPath.current || null;
+-    lastPath.current = redactTrackingText(location.pathname);
+-
+-    const productSlug = location.pathname.startsWith("/produto/") || location.pathname.startsWith("/produtos/")
+-      ? params.slug || location.pathname.split("/").pop()
+-      : undefined;
+-
+-    // Reenvia device a cada pageview também (auto-heal de campos faltantes — barato)
+-    send({
+-      event: "pageview",
+-      path: redactTrackingText(location.pathname + location.search),
+-      title: document.title,
+-      product_slug: productSlug,
+-      referrer: redactTrackingText(document.referrer) || null,
+-      from_path: fromPath,
+-      device: buildDevicePayload(),
+-    });
+-  }, [location.pathname, location.search, params.slug, consent]);
+-
+-  // Heartbeat periódico (30s) — envia DELTA acumulado
+-  useEffect(() => {
+-    if (consent !== 'accepted') return;
+-    if (location.pathname.startsWith("/admin")) return;
+-    const interval = setInterval(() => {
+-      if (!hasOptionalConsent() || document.visibilityState !== "visible") return;
+-      const deltaMs = Date.now() - lastHeartbeatAt.current;
+-      const delta = Math.max(1, Math.floor(deltaMs / 1000));
+-      if (delta < 5) return;
+-      send({
+-        event: "heartbeat",
+-        delta_seconds: delta,
+-        scroll_depth: Math.round((window.scrollY / Math.max(document.body.scrollHeight - window.innerHeight, 1)) * 100),
+-      });
+-      lastHeartbeatAt.current = Date.now();
+-    }, 30000);
+-    return () => clearInterval(interval);
+-  }, [location.pathname, consent]);
+-
+-  // Heartbeat final ao sair / esconder a aba
+-  useEffect(() => {
+-    if (consent !== 'accepted') return;
+-    const onHide = () => {
+-      if (!hasOptionalConsent()) return;
+-      if (location.pathname.startsWith("/admin")) return;
+-      const deltaMs = Date.now() - lastHeartbeatAt.current;
+-      const delta = Math.max(1, Math.floor(deltaMs / 1000));
+-      if (delta < 1) return;
+-      send({
+-        event: "heartbeat",
+-        delta_seconds: delta,
+-        scroll_depth: Math.round((window.scrollY / Math.max(document.body.scrollHeight - window.innerHeight, 1)) * 100),
+-      }, true);
+-      lastHeartbeatAt.current = Date.now();
+-    };
+-    const onVis = () => {
+-      if (document.visibilityState === "hidden") onHide();
+-      else lastHeartbeatAt.current = Date.now();
+-    };
+-    document.addEventListener("visibilitychange", onVis);
+-    window.addEventListener("pagehide", onHide);
+-    return () => {
+-      document.removeEventListener("visibilitychange", onVis);
+-      window.removeEventListener("pagehide", onHide);
+-    };
+-  }, [location.pathname, consent]);
+-}
+--- a/src/emp-orio/lib/visitor.ts
++++ b/src/emp-orio/lib/visitor.ts
+@@ -1,47 +1,8 @@
+-// Shared browser capability and optional lead tracking.
+-import { hasOptionalConsent } from './cookie-consent';
+-import { deriveVisitorId, isVisitorCredential, visitorCredentialKey } from '../../../supabase/functions/_shared/visitor-capability';
+-
+-const STORAGE_KEY = "elc_visitor_id";
+-
++// DB-R3: do not create or collect a visitor identifier.
+ export async function getVisitorIdentity(): Promise<{ visitor_id: string; visitor_credential: string } | null> {
+-  if (!hasOptionalConsent() || typeof window === 'undefined') return null;
+-  try {
+-    let credential = localStorage.getItem(visitorCredentialKey);
+-    if (!isVisitorCredential(credential)) {
+-      credential = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+-      localStorage.setItem(visitorCredentialKey, credential);
+-      localStorage.removeItem(STORAGE_KEY);
+-    }
+-    const visitorId = await deriveVisitorId(credential);
+-    // Consent revocation or another tab rotating the secret cancels queued work.
+-    if (!hasOptionalConsent() || localStorage.getItem(visitorCredentialKey) !== credential) return null;
+-    localStorage.setItem(STORAGE_KEY, visitorId);
+-    return { visitor_id: visitorId, visitor_credential: credential };
+-  } catch { return null; }
++  return null;
+ }
+-
+-export function getVisitorId(): string | null {
+-  if (!hasOptionalConsent()) return null;
+-  if (typeof window === "undefined") return null;
+-  try {
+-    return isVisitorCredential(localStorage.getItem(visitorCredentialKey)) ? localStorage.getItem(STORAGE_KEY) : null;
+-  } catch { return null; }
++export function getVisitorId(): string | null { return null; }
++export async function markLead(_trigger: string): Promise<void> {
++  // No anonymous lead telemetry.
+ }
+-
+-// Marca o visitante atual como lead. Idempotente e silencioso em caso de erro.
+-export async function markLead(trigger: string): Promise<void> {
+-  if (!hasOptionalConsent()) return;
+-  const identity = await getVisitorIdentity();
+-  if (!identity || !hasOptionalConsent()) return;
+-  try {
+-    await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/track-visit`, {
+-      method: "POST",
+-      headers: { "Content-Type": "application/json" },
+-      body: JSON.stringify({ ...identity, event: "lead", lead_trigger: trigger }),
+-      keepalive: true,
+-    });
+-  } catch {
+-    // silencioso — não pode bloquear UX
+-  }
+-}
+--- a/src/emp-orio/lib/productResolver.ts
++++ b/src/emp-orio/lib/productResolver.ts
+@@ -77,18 +77,6 @@
+   };
+ }
+ 
+-export function recordProductSlugHit(rawSlug: string): void {
+-  const normalized = normalizeSlug(rawSlug);
+-  if (!normalized) return;
+-  if (typeof window === "undefined") return;
+-  // Defer para idle — métrica nunca deve bloquear LCP/INP.
+-  const run = () => {
+-    void supabase.rpc("record_product_slug_hit", { _slug: normalized }).then(() => { /* noop */ });
+-  };
+-  const ric = (window as any).requestIdleCallback as
+-    | ((cb: () => void, opts?: { timeout?: number }) => number)
+-    | undefined;
+-  if (ric) ric(run, { timeout: 4000 });
+-  else setTimeout(run, 2000);
++export function recordProductSlugHit(_rawSlug: string): void {
++  // DB-R3: do not emit public slug-hit telemetry.
+ }
+-
+--- a/src/emp-orio/components/PdpBadge.tsx
++++ b/src/emp-orio/components/PdpBadge.tsx
+@@ -1,7 +1,5 @@
+-import { useEffect, useRef } from "react";
+ import { Truck } from "lucide-react-v462";
+ import { Badge } from "@/emp-orio/components/ui/badge";
+-import { supabase } from "@/emp-orio/integrations/supabase/client";
+ import type { PdpBadgeConfig } from "@/emp-orio/hooks/useConversionCtaConfig";
+ 
+ interface PdpBadgeProps {
+@@ -25,77 +23,12 @@
+   blue: "bg-blue-600 hover:bg-blue-700",
+ };
+ 
+-function getSessionId(): string {
+-  try {
+-    let id = sessionStorage.getItem("pdp_session_id");
+-    if (!id) {
+-      id = crypto.randomUUID();
+-      sessionStorage.setItem("pdp_session_id", id);
+-    }
+-    return id;
+-  } catch {
+-    return "no-session";
+-  }
+-}
+-
+-async function logEvent(payload: Record<string, unknown>) {
+-  try {
+-    await supabase.from("pdp_badge_events").insert(payload as any);
+-  } catch {
+-    // best-effort
+-  }
+-}
+-
+ export function PdpBadge({
+   config,
+-  productId,
+-  productSlug,
+-  source = "global",
+   previewOnly = false,
+   absolute = true,
+   onClick,
+ }: PdpBadgeProps) {
+-  const ref = useRef<HTMLDivElement | null>(null);
+-  const seenRef = useRef(false);
+-
+-  useEffect(() => {
+-    if (previewOnly || !config.enabled || !ref.current) return;
+-    const el = ref.current;
+-    const sessionKey = `pdp_badge_imp_${productId || productSlug || "x"}`;
+-    try {
+-      if (sessionStorage.getItem(sessionKey)) {
+-        seenRef.current = true;
+-        return;
+-      }
+-    } catch {/* noop */}
+-
+-    const io = new IntersectionObserver(
+-      (entries) => {
+-        for (const entry of entries) {
+-          if (entry.isIntersecting && !seenRef.current) {
+-            seenRef.current = true;
+-            try { sessionStorage.setItem(sessionKey, "1"); } catch {/* noop */}
+-            logEvent({
+-              event_name: "impression",
+-              product_id: productId ?? null,
+-              product_slug: productSlug ?? null,
+-              badge_label: config.label,
+-              tone: config.tone,
+-              position: config.position,
+-              source,
+-              session_id: getSessionId(),
+-              user_agent: navigator.userAgent.slice(0, 200),
+-            });
+-            io.disconnect();
+-          }
+-        }
+-      },
+-      { threshold: 0.4 }
+-    );
+-    io.observe(el);
+-    return () => io.disconnect();
+-  }, [previewOnly, config.enabled, config.label, config.tone, config.position, productId, productSlug, source]);
+-
+   if (!config.enabled || !config.label) return null;
+ 
+   const positionStyle: React.CSSProperties = absolute
+@@ -114,22 +47,11 @@
+ 
+   const handleClick = () => {
+     if (!interactive) return;
+-    logEvent({
+-      event_name: "click",
+-      product_id: productId ?? null,
+-      product_slug: productSlug ?? null,
+-      badge_label: config.label,
+-      tone: config.tone,
+-      position: config.position,
+-      source,
+-      session_id: getSessionId(),
+-      user_agent: navigator.userAgent.slice(0, 200),
+-    });
+     onClick?.();
+   };
+ 
+   return (
+-    <div ref={ref} style={positionStyle}>
++    <div style={positionStyle}>
+       <Badge
+         data-testid="pdp-badge"
+         onClick={interactive ? handleClick : undefined}
+--- a/supabase/functions/track-visit/index.ts
++++ b/supabase/functions/track-visit/index.ts
+@@ -1,262 +1,2 @@
+-// Optional browser analytics; every mutation requires the browser capability.
+-import { createEngineClient as createClient} from "../_shared/createEngineClient.ts";
+-import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+-import { ownsVisitorId } from '../_shared/visitor-capability.ts';
+-
+-interface Payload {
+-  visitor_id: string;
+-  visitor_credential?: string;
+-  event: "init" | "pageview" | "heartbeat" | "consent" | "lead" | "session_end";
+-  lead_trigger?: string;
+-  device?: Record<string, unknown>;
+-  utm?: Record<string, string | null>;
+-  referrer?: string;
+-  landing_path?: string;
+-  path?: string;
+-  title?: string;
+-  product_slug?: string;
+-  from_path?: string;
+-  cta_id?: string;
+-  event_type?: string;
+-  session_id?: string;
+-  pageview_id?: string;
+-  delta_seconds?: number;
+-  scroll_depth?: number;
+-  // legado (mantido para compatibilidade): se vier, é tratado como delta=time_on_page
+-  time_on_page?: number;
+-  accepted?: boolean;
+-  categories?: Record<string, boolean>;
+-}
+-
+-// Only these client-reported device columns may ever be written to visitors.
+-const ALLOWED_DEVICE_FIELDS = new Set([
+-  "screen_w", "screen_h", "viewport_w", "viewport_h", "pixel_ratio",
+-  "color_depth", "touch_support", "language", "languages", "timezone",
+-  "device_type", "device_brand", "device_model", "os_name", "os_version",
+-  "browser_name", "browser_version",
+-]);
+-const pickDevice = (raw: unknown): Record<string, unknown> => {
+-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+-  return Object.fromEntries(
+-    Object.entries(raw as Record<string, unknown>)
+-      .filter(([k, v]) => ALLOWED_DEVICE_FIELDS.has(k) && (v === null || ["string", "number", "boolean"].includes(typeof v) || Array.isArray(v)))
+-      .map(([k, v]) => [k, typeof v === "string" ? v.slice(0, 200) : v]),
+-  );
+-};
+-// UUID syntax is not authorization; the credential must derive this exact id.
+-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+-
+-// ---- Detecção de bots/scrapers ----
+-const BOT_REGEX = /(bot|crawl|spider|slurp|bingbot|googlebot|amazonbot|gptbot|claudebot|perplexitybot|ahrefs|semrush|mj12bot|yandexbot|baiduspider|facebookexternalhit|twitterbot|whatsapp|telegram|headlesschrome|phantomjs|puppeteer|playwright|duckduckbot|applebot|petalbot|seznambot|chrome-lighthouse)/i;
+-
+-function detectBot(ua: string): { isBot: boolean; name: string | null } {
+-  if (!ua) return { isBot: false, name: null };
+-  const m = ua.match(BOT_REGEX);
+-  if (!m) return { isBot: false, name: null };
+-  // Tenta extrair nome amigável: "Googlebot", "AmazonBot", "GPTBot", "Bingbot/2.0"...
+-  const named = ua.match(/([A-Za-z0-9_\-]+(?:bot|crawler|spider))/i);
+-  return { isBot: true, name: (named?.[1] || m[1] || "bot").toLowerCase() };
+-}
+-
+-function getClientIP(req: Request): string | null {
+-  const h = req.headers;
+-  const cf = h.get("cf-connecting-ip");
+-  if (cf) return cf;
+-  const xff = h.get("x-forwarded-for");
+-  if (xff) return xff.split(",")[0].trim();
+-  return h.get("x-real-ip");
+-}
+-
+-async function lookupIPGeo(ip: string | null): Promise<Record<string, unknown>> {
+-  if (!ip || ip === "127.0.0.1" || ip.startsWith("192.168.") || ip.startsWith("10.")) return {};
+-  try {
+-    const r = await fetch(`http://ip-api.com/json/${ip}?fields=status,country,regionName,city,lat,lon,timezone,isp,as`);
+-    const j = await r.json();
+-    if (j.status !== "success") return {};
+-    return {
+-      ip_country: j.country,
+-      ip_region: j.regionName,
+-      ip_city: j.city,
+-      ip_lat: j.lat,
+-      ip_lon: j.lon,
+-      ip_timezone: j.timezone,
+-      ip_isp: j.isp,
+-      ip_asn: j.as,
+-    };
+-  } catch {
+-    return {};
+-  }
+-}
+-
+-Deno.serve(async (req) => {
+-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+-  if (req.method !== "POST") {
+-    return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+-  }
+-
+-  let body: Payload;
+-  try {
+-    body = await req.json();
+-  } catch {
+-    return new Response(JSON.stringify({ error: "invalid_json" }), {
+-      status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+-    });
+-  }
+-
+-  if (!body?.visitor_id || typeof body.visitor_id !== "string" || !UUID_RE.test(body.visitor_id)) {
+-    return new Response(JSON.stringify({ error: "invalid_visitor_id" }), {
+-      status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+-    });
+-  }
+-  if (!await ownsVisitorId(body.visitor_id, body.visitor_credential)) {
+-    return new Response(JSON.stringify({ error: 'visitor_authorization_required' }), {
+-      status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+-    });
+-  }
+-  if (!["init", "pageview", "heartbeat", "consent", "lead", "session_end"].includes(body.event)) {
+-    return new Response(JSON.stringify({ error: 'invalid_event' }), {
+-      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+-    });
+-  }
+-
+-  const supabase = createClient(
+-    Deno.env.get("SUPABASE_URL") ?? "",
+-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+-  );
+-
+-  const ip = getClientIP(req);
+-  const ua = req.headers.get("user-agent") || "";
+-  const bot = detectBot(ua);
+-
+-  try {
+-    // ---- Upsert do visitante (sempre, mesmo bot) ----
+-    const { data: existing } = await supabase
+-      .from("visitors")
+-      .select("visitor_id, is_bot, total_pageviews, user_agent")
+-      .eq("visitor_id", body.visitor_id)
+-      .maybeSingle();
+-
+-    if (!existing) {
+-      const geo = bot.isBot ? {} : await lookupIPGeo(ip);
+-      const device = pickDevice(body.device);
+-      await supabase.from("visitors").insert({
+-        visitor_id: body.visitor_id,
+-        ip,
+-        user_agent: ua,
+-        is_bot: bot.isBot,
+-        bot_name: bot.name,
+-        lead_status: bot.isBot ? "bot" : "visitor",
+-        ...geo,
+-        ...device,
+-        first_referrer: body.referrer || null,
+-        first_landing_path: body.landing_path || body.path || null,
+-        utm_source: body.utm?.utm_source || null,
+-        utm_medium: body.utm?.utm_medium || null,
+-        utm_campaign: body.utm?.utm_campaign || null,
+-        utm_term: body.utm?.utm_term || null,
+-        utm_content: body.utm?.utm_content || null,
+-      });
+-    } else {
+-      // Auto-heal: reenviar device popula campos faltantes; last_seen sempre atualiza
+-      const device = pickDevice(body.device);
+-      const patch: Record<string, unknown> = {
+-        last_seen_at: new Date().toISOString(),
+-        ip,
+-        ...device,
+-      };
+-      if (existing.is_bot !== bot.isBot && bot.isBot) {
+-        patch.is_bot = true;
+-        patch.bot_name = bot.name;
+-        patch.lead_status = "bot";
+-      }
+-      await supabase.from("visitors").update(patch).eq("visitor_id", body.visitor_id);
+-    }
+-
+-    // ---- BOT: registra consentimento (raro) mas ignora pageviews/heartbeats ----
+-    if (bot.isBot) {
+-      if (body.event === "consent") {
+-        await supabase.from("cookie_consents").insert({
+-          visitor_id: body.visitor_id,
+-          accepted: !!body.accepted,
+-          categories: body.categories || {},
+-          ip, user_agent: ua,
+-        });
+-      }
+-      return new Response(JSON.stringify({ ok: true, is_bot: true }), {
+-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+-      });
+-    }
+-
+-    // ---- CONSENT (humanos): apenas registra; NÃO bloqueia captura subsequente ----
+-    if (body.event === "consent") {
+-      await supabase.from("cookie_consents").insert({
+-        visitor_id: body.visitor_id,
+-        accepted: !!body.accepted,
+-        categories: body.categories || {},
+-        ip, user_agent: ua,
+-      });
+-      await supabase.from("visitors").update({
+-        consent_status: body.accepted ? "accepted" : "rejected",
+-        consent_at: new Date().toISOString(),
+-      }).eq("visitor_id", body.visitor_id);
+-      return new Response(JSON.stringify({ ok: true }), {
+-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+-      });
+-    }
+-
+-    // ---- LEAD (server-side only; identity/contact fields are never accepted here) ----
+-    if (body.event === "lead") {
+-      const trigger = String(body.lead_trigger || "").replace(/[^a-z0-9_:-]/gi, "").slice(0, 60) || "unknown";
+-      const { error: leadErr } = await supabase.rpc("mark_visitor_as_lead", {
+-        _visitor_id: body.visitor_id,
+-        _trigger: trigger,
+-      });
+-      if (leadErr) console.error("mark_visitor_as_lead rpc error", leadErr.code);
+-    }
+-
+-    // ---- PAGEVIEW (RPC atômica: insere com step_index e incrementa total) ----
+-    let pageviewId: string | null = null;
+-    if (body.event === "pageview" && body.path) {
+-      const { data: pvId, error: rpcErr } = await supabase.rpc("track_pageview", {
+-        _visitor_id: body.visitor_id,
+-        _session_id: body.session_id || null,
+-        _path: body.path,
+-        _title: body.title || null,
+-        _product_slug: body.product_slug || null,
+-        _referrer: body.referrer || null,
+-        _from_path: body.from_path || null,
+-        _cta_id: body.cta_id || null,
+-        _event_type: body.event_type || "pageview",
+-      });
+-      if (rpcErr) console.error("track_pageview rpc error", rpcErr);
+-      else pageviewId = pvId as unknown as string;
+-    }
+-
+-    // ---- HEARTBEAT (RPC atômica: SOMA delta em pageview e em visitors.total_time_seconds) ----
+-    if (body.event === "heartbeat") {
+-      const delta = Math.max(0, Math.min(
+-        (body.delta_seconds ?? body.time_on_page ?? 0) | 0,
+-        3600,
+-      ));
+-      if (delta > 0) {
+-        const { error: hbErr } = await supabase.rpc("track_heartbeat", {
+-          _visitor_id: body.visitor_id,
+-          // Never accept a foreign pageview id; the RPC resolves this owner's latest.
+-          _pageview_id: null,
+-          _delta_seconds: delta,
+-          _scroll_depth: typeof body.scroll_depth === "number" ? body.scroll_depth | 0 : null,
+-        });
+-        if (hbErr) console.error("track_heartbeat rpc error", hbErr);
+-      }
+-    }
+-
+-    return new Response(JSON.stringify({ ok: true, pageview_id: pageviewId }), {
+-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+-    });
+-  } catch (e) {
+-    console.error("track-visit error", e);
+-    return new Response(JSON.stringify({ error: "internal" }), {
+-      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+-    });
+-  }
+-});
++// DB-R3: endpoint disabled. Do not parse the request, load credentials or write data.
++Deno.serve(() => new Response(null, { status: 410 }));

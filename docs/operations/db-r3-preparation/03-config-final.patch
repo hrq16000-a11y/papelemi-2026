@@ -1,0 +1,11 @@
+--- a/supabase/config.toml
++++ b/supabase/config.toml
+@@ -2,7 +2,7 @@
+ 
+ 
+ [api]
+-schemas = ["public", "graphql_public"]
++schemas = ["public", "graphql_public", "papelemi_engine"]
+ extra_search_path = ["public", "extensions"]
+ max_rows = 1000
+ [functions.mercadopago-webhook]

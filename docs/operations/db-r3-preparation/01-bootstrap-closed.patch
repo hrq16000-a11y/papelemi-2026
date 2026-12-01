@@ -1,0 +1,52 @@
+--- a/supabase/migrations/20261126000000_create_papelemi_engine_schema.sql
++++ b/supabase/migrations/20261126000000_create_papelemi_engine_schema.sql
+@@ -30,6 +30,7 @@
+ 
+ 
+ ALTER SCHEMA "papelemi_engine" OWNER TO "pg_database_owner";
++REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon, authenticated;
+ 
+ 
+ COMMENT ON SCHEMA "papelemi_engine" IS 'standard public schema';
+@@ -10920,7 +10921,6 @@
+ 
+ 
+ GRANT USAGE ON SCHEMA "papelemi_engine" TO "postgres";
+-GRANT USAGE ON SCHEMA "papelemi_engine" TO "authenticated";
+ GRANT USAGE ON SCHEMA "papelemi_engine" TO "service_role";
+ 
+ 
+@@ -12141,10 +12141,8 @@
+ 
+ 
+ 
+--- Expose the isolated engine schema through PostgREST without replacing public.
+-GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
+-ALTER ROLE authenticator SET pgrst.db_schemas = 'public, graphql_public, papelemi_engine';
+-NOTIFY pgrst, 'reload config';
++-- Closed bootstrap: no browser access or PostgREST exposure until final gate.
++GRANT USAGE ON SCHEMA papelemi_engine TO service_role;
+ 
+ -- Reuse only the existing PapeLemi owner's Auth identity and admin assignment.
+ -- No new Auth user or Emporio user is created or imported.
+@@ -12217,7 +12215,8 @@
+ -- The storefront continues to use the existing public schema until its data is
+ -- migrated and its catalog/checkout are cut over to this engine.
+ REVOKE ALL PRIVILEGES ON SCHEMA papelemi_engine FROM PUBLIC, anon;
+-GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
++REVOKE ALL ON SCHEMA papelemi_engine FROM authenticated;
++GRANT USAGE ON SCHEMA papelemi_engine TO service_role;
+ REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA papelemi_engine FROM PUBLIC, anon;
+ REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA papelemi_engine FROM PUBLIC, anon;
+ REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon;
+--- a/supabase/config.toml
++++ b/supabase/config.toml
+@@ -2,7 +2,7 @@
+ 
+ 
+ [api]
+-schemas = ["public", "graphql_public", "papelemi_engine"]
++schemas = ["public", "graphql_public"]
+ extra_search_path = ["public", "extensions"]
+ max_rows = 1000
+ [functions.mercadopago-webhook]

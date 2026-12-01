@@ -1,0 +1,22 @@
+--- a/supabase/tests/papelemi_engine_schema.test.sql
++++ b/supabase/tests/papelemi_engine_schema.test.sql
+@@ -4,7 +4,7 @@
+ SELECT is((SELECT count(*)::int FROM pg_tables WHERE schemaname='papelemi_engine' AND tablename <> 'shipping_quote_rate_limits'), 150, 'all 150 Supabase + Drizzle source tables are present, excluding the PapeLemi rate-limit table');
+ SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='papelemi_engine' AND p.prokind='f' AND p.proname NOT IN ('sync_papelemi_admin_roles', 'consume_shipping_quote_rate_limit')), 88, 'all 88 source functions are present, excluding PapeLemi bootstrap and rate-limit helpers');
+ SELECT is((SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='papelemi_engine' AND NOT t.tgisinternal), 95, 'all 95 source triggers are present');
+-SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname='papelemi_engine'), 246, 'all 246 engine RLS policies are present');
++SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname='papelemi_engine' AND policyname <> 'db_r3_admin_boundary'), 246, 'all 246 source engine RLS policies are preserved');
+ SELECT is((SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='papelemi_engine' AND c.relkind='r' AND c.relrowsecurity), 151, 'RLS is enabled on all 150 source tables plus the PapeLemi rate-limit table');
+ SELECT is((SELECT count(*)::int FROM pg_views WHERE schemaname='papelemi_engine'), 4, 'all 4 source views are present');
+ SELECT is((
+--- a/scripts/emp-orio/validate-papelemi-engine-migration.mjs
++++ b/scripts/emp-orio/validate-papelemi-engine-migration.mjs
+@@ -76,7 +76,7 @@
+ check("source domain removed from migration", !migration.toLowerCase().includes(oldDomain));
+ check("PapeLemi project reference used by migration", migration.includes(targetProjectRef));
+ check("bucket creation is guarded and non-overwriting", migration.includes("DO $papelemi_bucket_guard$") && migration.includes("$papelemi_bucket_guard$;") && migration.includes("Existing product-images bucket configuration differs") && migration.includes("ON CONFLICT (id) DO NOTHING;"));
+-check("schema remains isolated and private", migration.includes("GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;") && migration.includes("REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon;"));
++check("schema remains isolated and private", migration.includes("REVOKE ALL ON SCHEMA papelemi_engine FROM authenticated;") && !migration.includes("ALTER ROLE authenticator SET pgrst.db_schemas") && migration.includes("REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon;"));
+ check("admin client routes data/RPC through engine", client.includes('.schema("papelemi_engine")') && client.includes('property === "from"') && client.includes('property === "rpc"'));
+ check("generated admin types use engine schema", (types.match(/\n  papelemi_engine: \{/g) || []).length === 2 && (types.match(/\n  public: \{/g) || []).length === 0 && !types.includes('["public"]') && !types.includes("['public']"));
+ check("generated type references use engine enums", !/Database\[(["'])public\1\]/.test(types) && types.includes('Database["papelemi_engine"]'));
