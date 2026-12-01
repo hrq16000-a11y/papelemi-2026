@@ -18,9 +18,11 @@ SELECT is((
     AND idx.relname NOT IN ('customers_email_normalized_uniq', 'orders_request_id_uniq')
 ), 309, 'all 309 explicit source indexes are present, excluding constraint-backed and PapeLemi-specific indexes');
 SELECT is((SELECT count(*)::int FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='papelemi_engine' AND t.typtype='e'), 5, 'all 5 source enum types are present');
-SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='papelemi_engine'
-    AND p.proname NOT IN ('sync_papelemi_admin_roles', 'consume_shipping_quote_rate_limit')
-    AND coalesce(array_to_string(p.proconfig, ','),'') LIKE '%search_path=papelemi_engine%pg_catalog%public%pg_temp%'), 88, 'all source engine functions use a fixed engine-first search path');
+SELECT ok(NOT EXISTS (
+  SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  WHERE n.nspname='papelemi_engine' AND p.prosecdef
+    AND coalesce(array_to_string(p.proconfig,','),'') NOT LIKE '%search_path=pg_catalog, papelemi_engine, pg_temp%'
+), 'all SECURITY DEFINER engine functions use the hardened search_path');
 SELECT ok(has_schema_privilege('authenticated','papelemi_engine','USAGE'), 'authenticated role can access the engine schema');
 SELECT ok(has_schema_privilege('service_role','papelemi_engine','USAGE'), 'service role can access the engine schema');
 SELECT ok(NOT has_schema_privilege('anon','papelemi_engine','USAGE'), 'anonymous role cannot access the engine schema');

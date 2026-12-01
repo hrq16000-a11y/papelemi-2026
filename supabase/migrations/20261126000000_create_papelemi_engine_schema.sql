@@ -30,6 +30,7 @@ CREATE SCHEMA IF NOT EXISTS "papelemi_engine";
 
 
 ALTER SCHEMA "papelemi_engine" OWNER TO "pg_database_owner";
+REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon;
 
 
 COMMENT ON SCHEMA "papelemi_engine" IS 'standard public schema';
@@ -10920,7 +10921,6 @@ ALTER TABLE "papelemi_engine"."wishlists" ENABLE ROW LEVEL SECURITY;
 
 
 GRANT USAGE ON SCHEMA "papelemi_engine" TO "postgres";
-GRANT USAGE ON SCHEMA "papelemi_engine" TO "authenticated";
 GRANT USAGE ON SCHEMA "papelemi_engine" TO "service_role";
 
 
@@ -12141,10 +12141,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "papelemi_engine" GRANT A
 
 
 
--- Expose the isolated engine schema through PostgREST without replacing public.
+-- Closed Data API bootstrap: authenticated keeps schema USAGE only for internal RLS/Storage.
 GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
-ALTER ROLE authenticator SET pgrst.db_schemas = 'public, graphql_public, papelemi_engine';
-NOTIFY pgrst, 'reload config';
 
 -- Reuse only the existing PapeLemi owner's Auth identity and admin assignment.
 -- No new Auth user or Emporio user is created or imported.

@@ -229,3 +229,18 @@ SELECT direto em \`shipping_providers\`.
 - As verificações de privilégios de sequência agora usam `CASE WHEN relkind='S'` para impedir que o otimizador avalie índices como sequências.
 - O workflow cria cada migration com `supabase migration new` e aguarda um segundo entre os comandos para garantir versões distintas.
 - O primeiro replay completo executou as migrations do motor e hardening; o segundo chegou ao gate final e revelou a avaliação indevida de `has_sequence_privilege`. Os testes pgTAP ainda aguardam a correção deste gate.
+
+
+## Execução DB-R3 — atualização 01/12/2026
+
+- Autorização explícita recebida do proprietário; não há nova solicitação de gate.
+- Reconciliação Git aplicada: migration remota `20261125082207` preservada; arquivo duplicado `082500` removido.
+- Bootstrap fechado materializado em `20261126000000_create_papelemi_engine_schema.sql`; a exposição PostgREST ocorre somente na migration final.
+- Migrations criadas com `supabase migration new` no CLI 3.4.0 e versionadas:
+  - `20261201203512_db_r3_engine_hardening.sql`
+  - `20261201203516_db_r3_expose_engine.sql`
+- Identidades sintéticas existem somente no teste pgTAP transacional e sofrem ROLLBACK; nenhuma identidade de teste será instalada no banco hospedado.
+- O gate final valida ACLs, RLS, search_path e RPCs. A presença do administrador real será confirmada por consulta read-only após o bootstrap remoto.
+- CI run `46739323180` — **SUCCESS**: replay local integral, configuração Data API, 8 arquivos pgTAP, 223 testes, 0 falhas; unit tests, lint direcionado e TypeScript verdes.
+- O Supabase hospedado ainda não recebeu as migrations. A aplicação será feita exclusivamente no alvo PapeLemi, preservando os dados existentes.
+- O contrato de segurança DB-R3 contém 38 assertions; o teste-base do motor foi atualizado para o search_path endurecido.

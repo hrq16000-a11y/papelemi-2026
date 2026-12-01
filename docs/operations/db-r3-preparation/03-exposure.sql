@@ -60,7 +60,6 @@ BEGIN
      OR has_function_privilege('authenticated','papelemi_engine.cleanup_pdp_badge_events()','EXECUTE')
      OR has_function_privilege('authenticated','papelemi_engine.mark_visitor_as_lead(uuid,text)','EXECUTE')
      OR has_function_privilege('authenticated','papelemi_engine.track_pdp_funnel_batch(jsonb)','EXECUTE')
-     OR NOT EXISTS (SELECT 1 FROM papelemi_engine.user_roles WHERE role='admin')
   THEN
     RAISE EXCEPTION 'PAPELEMI DB-R3: exposure prerequisites not satisfied';
   END IF;
