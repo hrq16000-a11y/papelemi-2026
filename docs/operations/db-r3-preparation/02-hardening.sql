@@ -9,14 +9,18 @@ REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon, authenticated;
 REVOKE CREATE ON SCHEMA papelemi_engine FROM service_role;
 GRANT USAGE ON SCHEMA papelemi_engine TO service_role;
 
--- 1-3: revoke default RPC exposure and replace the role oracle.
--- current_user is the definer, NOT the caller. The actual SET ROLE is used
--- for the trusted backend exception (existing Edge Functions use service_role).
-CREATE OR REPLACE FUNCTION papelemi_engine.has_role(
+-- 1-3: keep the SECURITY DEFINER role lookup in a non-exposed schema.
+-- The exposed engine helper is SECURITY INVOKER and reveals only the caller's own role.
+CREATE SCHEMA IF NOT EXISTS papelemi_private AUTHORIZATION postgres;
+ALTER SCHEMA papelemi_private OWNER TO postgres;
+REVOKE ALL ON SCHEMA papelemi_private FROM PUBLIC, anon, authenticated, service_role;
+GRANT USAGE ON SCHEMA papelemi_private TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION papelemi_private.has_role(
   _user_id uuid, _role papelemi_engine.app_role
 ) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp
+SET search_path = pg_catalog, papelemi_engine, pg_temp
 AS $function$
   SELECT CASE
     WHEN _user_id IS NULL OR _role IS NULL THEN false
@@ -35,15 +39,29 @@ AS $function$
     )
   END
 $function$;
+REVOKE ALL ON FUNCTION papelemi_private.has_role(uuid, papelemi_engine.app_role)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION papelemi_private.has_role(uuid, papelemi_engine.app_role)
+  TO authenticated, service_role;
 
--- No implicit browser access to any routine, including triggers, maintenance,
--- secret readers, checkout and telemetry. Regrant only reviewed signatures below.
+CREATE OR REPLACE FUNCTION papelemi_engine.has_role(
+  _user_id uuid, _role papelemi_engine.app_role
+) RETURNS boolean
+LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = pg_catalog, papelemi_engine, pg_temp
+AS $function$
+  SELECT papelemi_private.has_role(_user_id, _role)
+$function$;
+
+-- Revoke every existing browser grant before restoring the reviewed RPC allowlist.
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION papelemi_engine.has_role(uuid, papelemi_engine.app_role)
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION papelemi_engine.has_role(uuid, papelemi_engine.app_role)
   TO authenticated, service_role;
 
 -- Explicitly preserve the maintenance/lead RPCs only for the backend.
--- No SECURITY DEFINER body reachable from anon/authenticated.
+-- No unreviewed SECURITY DEFINER body is reachable from browser roles.
 ALTER FUNCTION papelemi_engine.cleanup_pdp_badge_events() SET search_path = pg_catalog, pg_temp;
 ALTER FUNCTION papelemi_engine.mark_visitor_as_lead(uuid, text) SET search_path = pg_catalog, pg_temp;
 REVOKE ALL ON FUNCTION papelemi_engine.cleanup_pdp_badge_events(),
@@ -89,17 +107,12 @@ REVOKE TRUNCATE, TRIGGER, REFERENCES, MAINTAIN
 ON ALL TABLES IN SCHEMA papelemi_engine FROM authenticated;
 REVOKE UPDATE ON ALL SEQUENCES IN SCHEMA papelemi_engine FROM authenticated;
 
--- A schema-level REVOKE cannot cancel a GLOBAL default. PostgreSQL's
--- implicit global PUBLIC EXECUTE must be revoked globally for this creator.
+-- Remove PostgreSQL's implicit global PUBLIC EXECUTE on future functions.
+-- Table/sequence defaults are changed only in the affected schemas, not globally.
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres
-  REVOKE ALL ON FUNCTIONS FROM PUBLIC, anon, authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres
-  REVOKE ALL ON TABLES FROM PUBLIC, anon, authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres
-  REVOKE ALL ON SEQUENCES FROM PUBLIC, anon, authenticated;
+  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
--- Both candidate and hosted projects use postgres as the migration creator.
--- Future objects created by other roles require their own ACL review.
+-- Remove the source migration's explicit browser defaults for future engine objects.
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA papelemi_engine
   REVOKE ALL ON FUNCTIONS FROM PUBLIC, anon, authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA papelemi_engine
@@ -121,23 +134,27 @@ REVOKE ALL ON TABLE papelemi_engine.shipping_providers,
   papelemi_engine.operational_worker_credentials, papelemi_engine.internal_function_secrets
 FROM PUBLIC, anon, authenticated;
 
--- RLS: a RESTRICTIVE policy is ANDed with existing permissive policies;
--- merely adding a permissive admin policy would leave "Anyone" policies open.
--- No raw engine rows for normal authenticated or anonymous sign-ins.
+-- RLS: preserve the 246 source policies, including owner-scoped customer access
+-- and published catalog reads. Do not AND a blanket admin-only policy over them.
 DO $guard$
 DECLARE t record;
 BEGIN
-  FOR t IN SELECT c.oid, c.relname
+  FOR t IN SELECT c.relname
              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'papelemi_engine' AND c.relkind IN ('r','p')
   LOOP
-    EXECUTE format('ALTER TABLE papelemi_engine.%I ENABLE ROW LEVEL SECURITY',t.relname);
-    EXECUTE format(
-      'CREATE POLICY db_r3_admin_boundary ON papelemi_engine.%I AS RESTRICTIVE FOR ALL TO authenticated
-       USING ((SELECT papelemi_engine.has_role(auth.uid(), ''admin''::papelemi_engine.app_role)))
-       WITH CHECK ((SELECT papelemi_engine.has_role(auth.uid(), ''admin''::papelemi_engine.app_role)))',
-       t.relname);
+    EXECUTE format('ALTER TABLE papelemi_engine.%I ENABLE ROW LEVEL SECURITY', t.relname);
   END LOOP;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'papelemi_engine'
+      AND c.relkind IN ('r','p')
+      AND NOT c.relrowsecurity
+  ) THEN
+    RAISE EXCEPTION 'DB-R3: an engine table is missing RLS';
+  END IF;
 END
 $guard$;
 
@@ -167,12 +184,12 @@ $views$;
 CREATE OR REPLACE FUNCTION "papelemi_engine"."catalog_security_status"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
-    AS $$ DECLARE blocked_scan uuid; enabled boolean; BEGIN IF NOT papelemi_engine.has_role(auth.uid(),'admin') THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF; SELECT coalesce(block_catalog,true) INTO enabled FROM papelemi_engine.operational_settings WHERE id=true; blocked_scan:=papelemi_engine.unresolved_catalog_security_scan(); RETURN jsonb_build_object('blocked',coalesce(enabled,true) AND blocked_scan IS NOT NULL,'scan_id',blocked_scan,'approved',false); END; $$;
+    AS $$ DECLARE blocked_scan uuid; enabled boolean; BEGIN IF NOT (papelemi_engine.has_role(auth.uid(),'admin') OR papelemi_engine.has_role(auth.uid(),'editor')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF; SELECT coalesce(block_catalog,true) INTO enabled FROM papelemi_engine.operational_settings WHERE id=true; blocked_scan:=papelemi_engine.unresolved_catalog_security_scan(); RETURN jsonb_build_object('blocked',coalesce(enabled,true) AND blocked_scan IS NOT NULL,'scan_id',blocked_scan,'approved',false); END; $$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."retry_image_processing_job"("_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
-    AS $$ BEGIN IF NOT papelemi_engine.has_role(auth.uid(),'admin') THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF; UPDATE papelemi_engine.image_processing_jobs SET status='pending',attempts=0,error=NULL,processed_at=NULL WHERE id=_id AND status IN ('error','retry'); IF NOT FOUND THEN RAISE EXCEPTION 'Job is not eligible for retry'; END IF; END; $$;
+    AS $ BEGIN IF NOT (papelemi_engine.has_role(auth.uid(),'admin') OR papelemi_engine.has_role(auth.uid(),'editor')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF; UPDATE papelemi_engine.image_processing_jobs SET status='pending',attempts=0,error=NULL,processed_at=NULL WHERE id=_id AND status IN ('error','retry'); IF NOT FOUND THEN RAISE EXCEPTION 'Job is not eligible for retry'; END IF; END; $$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."save_product_full"("_payload" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -196,7 +213,6 @@ DECLARE
   v_hei          numeric;
   v_pers_opts    jsonb;
 BEGIN
-  IF NOT papelemi_engine.has_role(auth.uid(), 'admin') THEN RAISE EXCEPTION 'Admin access required' USING ERRCODE = '42501'; END IF;
   IF v_uid IS NULL THEN RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501'; END IF;
   v_is_admin  := papelemi_engine.has_role(v_uid, 'admin');
   v_is_editor := papelemi_engine.has_role(v_uid, 'editor');
@@ -343,6 +359,26 @@ BEGIN
   RETURN jsonb_build_object('id', v_row.id, 'slug', v_row.slug, 'updated_at', v_row.updated_at, 'row', to_jsonb(v_row));
 END;
 $$;
+-- Lock search_path on every SECURITY DEFINER function, including trigger helpers.
+-- pg_catalog is first; untrusted/public schemas are not on this path.
+DO $search_path$
+DECLARE f record;
+BEGIN
+  FOR f IN
+    SELECT p.oid::regprocedure AS signature
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'papelemi_engine'
+      AND p.prosecdef
+  LOOP
+    EXECUTE format(
+      'ALTER FUNCTION %s SET search_path = pg_catalog, papelemi_engine, pg_temp',
+      f.signature
+    );
+  END LOOP;
+END
+$search_path$;
+
 GRANT EXECUTE ON FUNCTION "papelemi_engine"."admin_audit_anomalies"("_window_hours" integer, "_threshold" integer) TO "authenticated";
 GRANT EXECUTE ON FUNCTION "papelemi_engine"."apply_default_weight"("_default_kg" numeric) TO "authenticated";
 GRANT EXECUTE ON FUNCTION "papelemi_engine"."approve_catalog_security"("_scan_id" "uuid", "_reason" "text") TO "authenticated";
@@ -391,7 +427,11 @@ REVOKE ALL ON FUNCTION papelemi_engine.operational_worker_headers(),
   papelemi_engine.request_admin_access(),
   papelemi_engine.validate_coupon(text, numeric)
 FROM PUBLIC, anon, authenticated;
--- request_admin_access and client coupon validation are intentionally deferred:
--- only the pre-existing owner is bootstrapped; checkout uses the server contract.
+-- request_admin_access is safe self-service: it uses auth.uid(), rate-limits,
+-- and can create only the caller's own pending request. Coupon validation stays server-only.
+GRANT EXECUTE ON FUNCTION papelemi_engine.request_admin_access() TO authenticated;
+
+-- Search ranking still calls this inert no-op; no search telemetry is persisted.
+GRANT EXECUTE ON FUNCTION papelemi_engine.log_search(text, integer, text) TO authenticated;
 
 -- Leave schema USAGE closed. Do not expose or reload PostgREST here.

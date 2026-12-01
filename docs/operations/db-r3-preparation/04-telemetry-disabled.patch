@@ -117,8 +117,11 @@
 -  if (!funnelFlushTimer) {
 -    funnelFlushTimer = setTimeout(() => flushFunnelQueue(false), FUNNEL_FLUSH_MS);
 -  }
-+export const trackFunnelEvent = (_name: string, _payload: FunnelPayload = {}) => {
-+  // Intentionally no network, session ID, queue or external funnel event.
++export const trackFunnelEvent = (name: string, payload: FunnelPayload = {}) => {
++  if (!hasOptionalConsent()) return;
++  if (typeof location !== "undefined" && isTrackingPath(location.pathname)) return;
++  // Keep consented GA/FB events; do not create a session ID or send to the engine.
++  event(name, payload);
  };
 -
 --- a/src/emp-orio/hooks/useVisitorTracking.ts
@@ -746,5 +749,12 @@
 -    });
 -  }
 -});
-+// DB-R3: endpoint disabled. Do not parse the request, load credentials or write data.
-+Deno.serve(() => new Response(null, { status: 410 }));
++// DB-R3: endpoint disabled. Keep preflight/CORS compatible for stale clients.
++import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
++Deno.serve((req) => {
++  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
++  return new Response(JSON.stringify({ error: "telemetry_disabled" }), {
++    status: 410,
++    headers: { ...corsHeaders, "Content-Type": "application/json" },
++  });
++});

@@ -184,3 +184,57 @@ não faz parte da presente revisão.
 - [ ] Comando literal `APLICAR-ENGINE-PAPELEMI` emitido após validações.
 
 **Checkpoint:** PAPELEMI-DB-R3-PREPARATION-20261201 — aguarda review, não execução.
+
+
+## Revisão técnica adicional — 01/12/2026
+
+A revisão de compatibilidade identificou e removeu um defeito da primeira proposta:
+uma política RLS RESTRICTIVE de admin em todas as tabelas bloquearia acesso legítimo
+a preferências próprias, suporte, wishlist, perfil e catálogo publicado. A versão
+corrigida **não cria política global nova**. Ela preserva as 246 políticas do motor,
+habilita/verifica RLS em todas as tabelas e revoga integralmente o papel \`anon\`
+no schema, tabelas, sequências e funções. Usuários autenticados mantêm somente o
+que as políticas existentes permitem: dados próprios, catálogo publicado e RPCs
+administrativas autorizadas.
+
+O helper \`has_role\` agora tem duas camadas:
+- \`papelemi_private.has_role\`: SECURITY DEFINER, schema não exposto à Data API,
+  valida \`auth.uid()\`, rejeita sessão Auth anônima e só permite lookup arbitrário
+  ao papel PostgreSQL confiável \`service_role\`.
+- \`papelemi_engine.has_role\`: SECURITY INVOKER, wrapper exposto necessário às
+  políticas/RPCs existentes. Não permite consultar o papel de outro usuário.
+
+O hardening fixa \`search_path = pg_catalog, papelemi_engine, pg_temp\` em todas
+as funções SECURITY DEFINER do engine. Preserva as capacidades originais de
+admin/editor para \`catalog_security_status\`, \`retry_image_processing_job\` e
+\`save_product_full\`. Mantém \`request_admin_access\` como solicitação própria
+com rate limit. \`log_search\` permanece no-op, mas executável, porque o RPC de
+busca invoker chama essa assinatura; isso evita quebrar a busca sem persistir
+telemetria.
+
+Os defaults globais foram reduzidos ao necessário: revoga-se globalmente somente
+o EXECUTE implícito de PUBLIC em novas funções. Os defaults de tabelas/sequências
+são revogados por schema em \`papelemi_engine\` e \`public\`; não se alteram defaults
+de \`storage\` nem os defaults globais de todos os schemas. Novos objetos públicos
+exigirão GRANT explícito.
+
+A neutralização de telemetria preserva eventos GA/Meta que já dependem de
+consentimento opcional, mas elimina o envio de identificadores/eventos ao motor,
+a fila de funil, os eventos de badge, slug-hit e o endpoint track-visit (410 com
+CORS para clientes antigos). Nenhuma alteração de consentimento é feita.
+
+### Validação local automatizada preparada
+
+O workflow \`.github/workflows/papelemi-quality.yml\` passa a executar no branch
+de revisão desta PR e, **somente em GitHub Actions/local Supabase**, aplica os
+patches temporários, copia as migrations de hardening/exposição e executa:
+\`supabase start\`, \`supabase db reset --local --no-seed --yes\` e
+\`supabase test db\`. Um usuário admin sintético \`.invalid\` é criado apenas
+no replay local para satisfazer o gate de exposição. Ao final, o workflow
+aplica a configuração local final e reinicia o stack. Nada disso aponta para
+o projeto hospedado.
+
+A revisão estática não substitui o resultado do workflow. A PR permanece Draft,
+sem merge e sem alteração remota. O bloqueio de shipping permanece: o painel
+deve consumir um DTO sem credenciais por handler de servidor; não conceder
+SELECT direto em \`shipping_providers\`.
