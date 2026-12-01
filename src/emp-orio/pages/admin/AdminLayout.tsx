@@ -49,7 +49,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 function isNavPathActive(pathname: string, targetPath: string) {
   const currentPath = pathname.replace(/\/+$/, '') || '/';
   return currentPath === targetPath ||
-    (targetPath !== '/admin' && currentPath.startsWith(\`\${targetPath}/\`));
+    (targetPath !== '/admin' && currentPath.startsWith(targetPath + '/'));
 }
 
 function getAdminPageLabel(pathname: string) {

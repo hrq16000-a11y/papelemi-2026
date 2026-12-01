@@ -252,7 +252,7 @@ Comentário de revisão registrado na [PR #15](https://github.com/hrq16000-a11y/
 
 **Branch de trabalho:** `feat/papelemi-admin-ui-parity-r1-20261201`  
 **Base da rodada:** `feat/catalog-admin-parity-01-20261125` — SHA `a2917faf54ff2c39d2f2dc2e84dd70e152614283`  
-**HEAD da rodada:** `72e81b0387e89680a8aa6a374660861fee5a4052`  
+**HEAD do primeiro commit de implementação:** `72e81b0387e89680a8aa6a374660861fee5a4052`  
 **Escopo:** frontend do shell administrativo; sem alteração de backend.
 
 ### Diagnóstico do shell existente
@@ -291,7 +291,14 @@ Foram identificados pontos de experiência a corrigir:
 ### Validação e pendências
 
 - Revisão estática do diff e confirmação dos componentes Sheet/Breadcrumb já existentes concluídas.
-- O status reportado pelo GitHub para o commit de código é Vercel **pending**; não há aprovação de build/preview a declarar.
+- O primeiro status Vercel foi **pending** e, após a conclusão do build automático, passou a **failure** por erro sintático na expressão do matcher de rota; a correção está registrada abaixo.
 - A inspeção visual real em navegador nos viewports 390px, 768px e 1440px e a validação TypeScript/Lint/Build permanecem pendentes; não marcar como homologadas sem evidência.
 - A rodada não identificou nem criou dependências novas de backend. A prontidão de dados dos módulos permanece fora do escopo e será tratada somente na Rodada 2, sem mocks comerciais.
 - Próxima etapa: revisão humana do diff desta PR empilhada. Não iniciar Rodada 2, não fazer merge e não publicar em produção sem nova autorização.
+
+
+### Atualização de validação — correção do preview (2026-12-01)
+
+O primeiro preview automático do HEAD documental `9f40e882918e7150875a37f353428da8c6c6d3e6` falhou no build por um erro sintático no predicado de rota de `AdminLayout.tsx`: uma template string escapada foi gravada com barras invertidas literais, gerando `Invalid Unicode escape sequence` na linha 52. **Não foi falha por limite de implantações.**
+
+A expressão foi corrigida para concatenação simples de strings, sem alterar a regra de navegação. A correção e esta atualização documental foram agrupadas em um único commit para evitar disparos redundantes. Aguardar o status do preview automático desse novo HEAD; não solicitar retry manual nem criar outro deployment. TypeScript, lint e inspeção visual 390px/768px/1440px continuam pendentes até evidência.
