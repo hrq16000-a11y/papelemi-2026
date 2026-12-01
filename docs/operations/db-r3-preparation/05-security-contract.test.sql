@@ -77,6 +77,11 @@ INSERT INTO auth.users (id,aud,role,email,encrypted_password,email_confirmed_at,
 VALUES
  ('00000000-0000-4000-8000-0000000000a1','authenticated','authenticated','db-r3-admin@example.invalid','',now(),'{}','{}',now(),now()),
  ('00000000-0000-4000-8000-0000000000b2','authenticated','authenticated','db-r3-user@example.invalid','',now(),'{}','{}',now(),now());
+INSERT INTO papelemi_engine.profiles(id,email,full_name)
+VALUES
+ ('00000000-0000-4000-8000-0000000000a1','db-r3-admin@example.invalid','DB R3 Admin'),
+ ('00000000-0000-4000-8000-0000000000b2','db-r3-user@example.invalid','DB R3 User')
+ON CONFLICT (id) DO NOTHING;
 INSERT INTO papelemi_engine.user_roles(user_id,role)
 VALUES ('00000000-0000-4000-8000-0000000000a1','admin') ON CONFLICT DO NOTHING;
 INSERT INTO papelemi_engine.user_preferences(user_id,key,value)

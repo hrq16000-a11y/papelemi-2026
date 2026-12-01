@@ -16,6 +16,9 @@ VALUES (
   now(),
   now()
 );
+INSERT INTO papelemi_engine.profiles(id,email,full_name)
+VALUES ('00000000-0000-4000-8000-0000000000f0','db-r3-owner@example.invalid','DB R3 Local Fixture')
+ON CONFLICT (id) DO NOTHING;
 INSERT INTO papelemi_engine.user_roles(user_id, role)
 VALUES ('00000000-0000-4000-8000-0000000000f0', 'admin')
 ON CONFLICT DO NOTHING;
