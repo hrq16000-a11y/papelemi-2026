@@ -437,3 +437,29 @@ PR: #34 (Draft, sem merge). HEAD: `2ed4ede2da40ecf431c81a0a5903728c7440e062`.
 
 ### Produção preservada
 Deployment oficial continua READY em `dpl_9WXyCgcwojKHWGQAWBnNeiH1jffH`, SHA main `74798fa131360e6ed388f538359e150a1e619578`. O preview R1 não foi promovido nem associado a domínio de produção.
+
+
+## R1.2 — conciliação final do conteúdo da main e ativos (01/12/2026)
+
+Checkpoint: `PAPELEMI-MULTISTORE-R1-R11-ASSET-LOCK-40119AF-20261201`.
+Branch: `feat/multistore-r1-consolidation-20261201`; PR #34 permanece Draft, base PR #31, sem merge.
+HEAD de código: `40119af873344476690667e27d058675ed9397ce`.
+
+### Conciliação confirmada
+- Os 16 commits exclusivos da main desde o merge-base `f29417de` foram revisados individualmente. Seus deltas de conteúdo foram portados seletivamente para a branch R1: Home e páginas públicas, SEO/JSON-LD/BreadcrumbList, SSR/404, sitemap, contratos/documentação e regras operacionais.
+- `public/social-preview.png` foi copiado como blob binário; SHA de blob idêntico à main: `e54b1eab87b82b54fe5584fc6548c42c22698250`.
+- `src/lib/catalog-store.tsx` está byte-a-byte idêntico à main. Rotas públicas não ligadas ao motor também estão byte-a-byte idênticas. As diferenças restantes em `AGENTS.md`, `package.json`, `shop.functions.ts`, produto/categoria/sitemap e testes são intencionais: preservar o owner override, dependências do motor, consultas server-side a `papelemi_engine` e testes engine-backed.
+- `bun.lock` não deve ser substituído pelo da main. Todos os dependencies/devDependencies da main estão presentes na branch; a branch mantém 37 dependências e 5 devDependencies adicionais do motor Empório. Entre 712 pacotes compartilhados, 707 registros são idênticos; cinco resoluções de versão são diferentes (d3-color, d3-format, d3-path, d3-time-format e nanoid, com alias `postcss/nanoid` preservando nanoid 3 para PostCSS). O build com lock atual passou.
+- A divergência histórica permanece: main tem 16 commits que não são ancestrais da branch, e a branch tem 180 commits exclusivos desde o merge-base. Isso é divergência de ancestralidade, não uma lista de 16 arquivos ainda faltantes. Não rebasear, force-push ou alterar a cadeia #8 → #12 → #13 → #31 → #34; a integração continua empilhada.
+
+### Gates e publicação
+- Vercel Preview READY para HEAD `40119af873344476690667e27d058675ed9397ce`: https://papelemi-iab0v3hs5-msolus.vercel.app — deployment `dpl_FcnbHJ1rWiERFh2mfHhhhwXfHJ6d`.
+- Build do preview executou Vitest antes do Vite: 3 arquivos, 17/17 testes PASS; 9.512 módulos transformados; status Vercel SUCCESS.
+- O aviso de desenvolvimento de `vite-tsconfig-paths` permanece não bloqueante. Não foi executado smoke visual autenticado no navegador nesta micro-rodada.
+- Produção permanece READY no deployment `dpl_9WXyCgcwojKHWGQAWBnNeiH1jffH`, SHA main `74798fa131360e6ed388f538359e150a1e619578`; nenhum alias de produção foi movido.
+
+### Pendências e limites
+- PR #34 segue Draft, sem merge. A ancestralidade deve ser integrada na ordem da cadeia empilhada; não abrir PR substituta.
+- PR #33 (DB-R3) é somente pacote de revisão: seus patches/migrations ficam fora de `supabase/migrations` e não foram aplicados ao Supabase hospedado. Não confundir replay local com aplicação remota.
+- R2 segue bloqueada até confirmação read-only e documental do estado hospedado do schema `papelemi_engine`, migrations e ACLs. R3/produção não iniciadas.
+- Nenhuma DDL, migration, RLS, RPC, Auth, Storage, seed ou dado hospedado foi alterado nesta rodada.
