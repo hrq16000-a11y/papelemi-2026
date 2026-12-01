@@ -702,3 +702,39 @@ Não inserir artificialmente 20261201120000 antes de 20261126000000. Não renome
 **Rodadas restantes estimadas:** 3 micro-rodadas para o cutover seguro da PapeLemi: (1) Lovable DB-R2 hardening + replay local; (2) backup/restauração e aplicação hospedada autorizada; (3) validação pós-aplicação de Data API, Auth, Storage, Edge Functions e fluxos. A futura entrada do Empório exige uma frente multi-loja separada e não está incluída nessa contagem.
 
 **Estado:** clone estrutural candidato validado em ambiente local no CI; não aplicado ao hosted; hardening DB-R2 pendente; não declarar integração operacional concluída.
+
+
+## 13. Checkpoint remoto — reconciliação DB-R3 (01/12/2026)
+
+**Conferência remota:** 01/12/2026, 09:39 BRT. Este bloco registra somente o delta de estado observado; não altera o contrato de aplicação hospedada.
+
+### 13.1 Git e pull requests
+- `main` permanece em `74798fa131360e6ed388f538359e150a1e619578`.
+- PR #30 permanece aberta, Draft e mergeable; branch `docs/db-parity-audit-20261201`, HEAD `149721974553b8ab50541c2d81ad928e8b5d69d0`. Seu escopo continua restrito a este documento.
+- PR #13 permanece aberta e Draft; branch `feat/catalog-admin-parity-01-20261125`, HEAD `a2917faf54ff2c39d2f2dc2e84dd70e152614283`.
+- PRs #8, #12, #15 e #16 também permanecem abertas em Draft. A cadeia #8 → #12 → #13 não foi integrada; #15/#16 continuam empilhadas sobre a frente do motor/pedidos.
+- Nenhuma PR foi mesclada, fechada ou rebaseada nesta conferência.
+
+### 13.2 Evidência CI exata do motor
+GitHub Actions run #198, ID `45768416997`, no commit `a2917faf54ff2c39d2f2dc2e84dd70e152614283`, conclusão **success**:
+- Job “Replay PapeLemi migrations and verify tenant schema”: success; iniciou Supabase local isolado, reproduziu as migrations versionadas sem seed e executou os testes de contrato do banco; teardown concluído.
+- Job “Tests, targeted lint and TypeScript”: success; validação da migration do engine, testes unitários, lint direcionado e TypeScript concluídos.
+- Job “Reconstruct Emporio schema locally (no production access)”: **skipped**. Portanto, o run verde não comprova a reconstrução independente completa do snapshot de origem neste job.
+- O run é do commit da PR #13, não do commit documental `1497219`. Não atribuir a ele uma validação de código posterior.
+- O commit documental `1497219` não possui workflow run associado nesta consulta; a PR #30 recebeu comentário Vercel com Preview **Ready**, sem evidência de promoção para Production.
+
+### 13.3 Estado do banco e limites
+- O último snapshot read-only documentado do Supabase PapeLemi continua sendo: 10 migrations remotas, 15 tabelas em `public`, schema `papelemi_engine` ausente, 0 buckets Storage e 0 Edge Functions implantadas. Esta conferência GitHub não executou nova introspecção no banco.
+- O Supabase hospedado do Empório continua fora de alcance e não foi consultado. A fonte estrutural permitida continua sendo o repositório versionado fixado em `d01d843c266b5a32d03af22eeaac6eda4a7fcf0f`.
+- A leitura do projeto Lovable pela integração MCP falhou internamente nesta tentativa. A tentativa foi encerrada sem repetir chamadas, editar código ou acionar agente. O status do agente Lovable não foi confirmado.
+- `AGENTS.md` proíbe editar manualmente `supabase/migrations/` e `drizzle/`; alterações de schema devem ser geradas pelo fluxo gerenciado Lovable. Os seis gaps DB-R2 e a reconciliação de migrations continuam pendentes.
+- Nenhuma escrita, DDL, DML, migration, seed, deploy de Edge Function, alteração de Auth/Storage, merge ou publicação Production foi executada. O gate literal `APLICAR-ENGINE-PAPELEMI` permanece obrigatório antes de qualquer escrita hospedada.
+
+### 13.4 Próxima ação segura
+1. No editor Lovable do projeto PapeLemi, executar uma única micro-rodada gerenciada para os seis gaps DB-R2 já descritos na seção 12.7; solicitar migration aditiva e assertions pgTAP pelo fluxo nativo, sem escrever SQL/migration manualmente.
+2. Exigir diff e commit; revisar grants, SECURITY DEFINER, identidade de `has_role`, telemetria anônima e default privileges antes de aceitar.
+3. Reexecutar replay local integral e os contratos SQL com a migration de reconciliação na ordem cronológica correta, posterior a `20261126020000`.
+4. Preparar backup PapeLemi verificável e restauração isolada. Só então solicitar a autorização literal `APLICAR-ENGINE-PAPELEMI`; sem ela, manter o banco hospedado somente em leitura.
+5. Após a autorização e aplicação controlada, validar Data API, grants/RLS, Auth, Storage, Edge Functions e fluxos administrativos/checkout. Conciliar a cadeia de PRs antes de qualquer merge.
+
+**Estado após esta conferência:** replay candidato local da PR #13 continua verde no run #198; reconstrução do snapshot de origem naquele workflow foi skipped; hardening DB-R2 e implantação hospedada permanecem bloqueados. Não declarar clone integral operacional.
