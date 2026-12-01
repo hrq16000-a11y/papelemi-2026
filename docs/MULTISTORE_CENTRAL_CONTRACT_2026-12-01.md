@@ -54,3 +54,12 @@ Aprovado pelo proprietário em 01/12/2026: executar somente o item 18 e pausar a
 - Build Vercel READY no SHA de código `2ed4ede2da40ecf431c81a0a5903728c7440e062`; 17/17 testes em 3 arquivos. Preview: https://papelemi-akvna0gms-msolus.vercel.app (deployment `dpl_BirWMwKdfVQL397aKst1CfdzdstR`). Novo preview da atualização documental `d66e766` ainda será confirmado.
 - A branch continua 16 commits atrás da main: conteúdo portado seletivamente, histórico ainda não reconciliado. Não rebasear/force-push nem integrar o stack automaticamente. `public/social-preview.png` permanece na main e deve ser mantido na integração final; `bun.lock` requer conciliação seletiva futura.
 - Nenhum SQL, migration, schema, RLS, RPC, Auth, Storage, seed ou dado hospedado foi alterado. R2 segue bloqueada até confirmação documental da frente DB sobre aplicação no Supabase hospedado; R3 e produção permanecem pendentes.
+
+
+## R1.2 — conciliação de conteúdo e ativo social (01/12/2026)
+- PapeLemi PR #34 Draft, branch `feat/multistore-r1-consolidation-20261201`, HEAD de código `40119af873344476690667e27d058675ed9397ce`; documentação da matriz atualizada em `b681902bde7c25051896db912178c4be77026e43`.
+- Os 16 commits da main foram revisados; conteúdo portado seletivamente, incluindo Home, páginas públicas, SEO/SSR/sitemap, contratos e AGENTS. A divergência de ancestralidade persiste (16 commits main-only e 180 branch-only desde o merge-base); não fazer rebase/force-push nem quebrar a cadeia #8 → #12 → #13 → #31 → #34.
+- `public/social-preview.png` foi copiado como blob binário idêntico à main (SHA `e54b1eab87b82b54fe5584fc6548c42c22698250`).
+- `bun.lock` da branch é um superset das dependências da main e preserva dependências adicionais do motor. Não substituir o lock; build com o lock atual passou.
+- Preview Vercel READY: https://papelemi-iab0v3hs5-msolus.vercel.app (deployment `dpl_FcnbHJ1rWiERFh2mfHhhhwXfHJ6d`), status SUCCESS e 17/17 testes. Produção segue no SHA main `74798fa131360e6ed388f538359e150a1e619578`.
+- PR #33 é somente preparação/revisão DB-R3; nenhum patch/migration foi aplicado ao Supabase hospedado. R2 aguarda confirmação read-only e documental de schema, migrations e ACLs no projeto dedicado. Sem DDL, RLS, RPC, Auth, Storage, seed, merge ou promoção Production nesta rodada.
