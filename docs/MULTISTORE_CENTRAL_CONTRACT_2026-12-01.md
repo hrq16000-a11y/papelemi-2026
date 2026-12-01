@@ -63,3 +63,12 @@ Aprovado pelo proprietário em 01/12/2026: executar somente o item 18 e pausar a
 - `bun.lock` da branch é um superset das dependências da main e preserva dependências adicionais do motor. Não substituir o lock; build com o lock atual passou.
 - Preview Vercel READY: https://papelemi-iab0v3hs5-msolus.vercel.app (deployment `dpl_FcnbHJ1rWiERFh2mfHhhhwXfHJ6d`), status SUCCESS e 17/17 testes. Produção segue no SHA main `74798fa131360e6ed388f538359e150a1e619578`.
 - PR #33 é somente preparação/revisão DB-R3; nenhum patch/migration foi aplicado ao Supabase hospedado. R2 aguarda confirmação read-only e documental de schema, migrations e ACLs no projeto dedicado. Sem DDL, RLS, RPC, Auth, Storage, seed, merge ou promoção Production nesta rodada.
+
+
+## R1.3 — verificação read-only do Supabase PapeLemi (01/12/2026)
+- Projeto alvo `gpdpfoxpbferjwbppcmb`, status `ACTIVE_HEALTHY`, PostgreSQL 17.12. A consulta usou somente leitura, sem alteração remota.
+- Hospedado: 10 migrations, última `20261125215901_lock_shipping_provider_credentials`; schema `papelemi_engine` ausente, `papelemi_private` ausente, zero relações e funções do engine. O runtime clonado da PR #13 ainda não está instalado no banco.
+- Sete migrations versionadas na branch ainda não constam do histórico remoto: `20261125220000_add_order_360_operations`, `20261125223000_add_catalog_lifecycle_management`, `20261126000000_create_papelemi_engine_schema`, `20261126001000_replay_emporio_drizzle_operational_schema`, `20261126010000_bootstrap_papelemi_engine_admin`, `20261126015000_extend_papelemi_engine_storefront_contract`, `20261126020000_seed_papelemi_engine_with_store_data`.
+- A divergência `20261125082500` (Git) vs `20261125082207` (remoto) é tratada no pacote de revisão PR #33 por comparação normalizada e rename versionado; não criar duplicata nem usar migration repair.
+- PR #33 é review-only, patches e SQL fora de migrations ativas. A aplicação depende de revisão humana, replay local, backup/rollback, homologação de ACLs e autorização literal `APLICAR-ENGINE-PAPELEMI`. Não houve DDL, seed, RLS, RPC, Auth, Storage, Data API ou escrita remota.
+- R2 e homologação comercial permanecem bloqueadas; o Preview Vercel READY é somente build, não comprova runtime do engine.
