@@ -244,3 +244,32 @@ SELECT direto em \`shipping_providers\`.
 - CI run `46739323180` — **SUCCESS**: replay local integral, configuração Data API, 8 arquivos pgTAP, 223 testes, 0 falhas; unit tests, lint direcionado e TypeScript verdes.
 - O Supabase hospedado ainda não recebeu as migrations. A aplicação será feita exclusivamente no alvo PapeLemi, preservando os dados existentes.
 - O contrato de segurança DB-R3 contém 38 assertions; o teste-base do motor foi atualizado para o search_path endurecido.
+
+
+## Fechamento DB-R3 — estado hospedado 01/12/2026
+
+O Supabase PapeLemi agora registra estas versões aplicadas, reconciliadas no repositório:
+- `20261201204506_add_order_360_operations.sql`
+- `20261201204523_add_catalog_lifecycle_management.sql`
+- `20261201204542_create_papelemi_engine_schema.sql`
+- `20261201204556_replay_emporio_drizzle_operational_schema.sql`
+- `20261201204609_bootstrap_papelemi_engine_admin.sql`
+- `20261201204623_extend_papelemi_engine_storefront_contract.sql`
+- `20261201204640_seed_papelemi_engine_with_store_data.sql`
+- `20261201204700_db_r3_engine_hardening.sql`
+- `20261201204718_db_r3_expose_engine.sql`
+- `20261201204916_restrict_order_status_history_rpc.sql`
+
+### Resultado verificado
+- 151 tabelas do engine, todas com RLS.
+- 8 produtos, 4 categorias e 1 administrador sincronizado.
+- Nenhuma encomenda, cliente ou item de encomenda foi criado; os registros públicos originais permanecem preservados.
+- `pgrst.db_schemas` de `authenticator` contém `public, graphql_public, papelemi_engine`.
+- `anon` não tem USAGE no engine nem no schema privado; `authenticated` tem o acesso previsto.
+- `shipping_providers` não é legível pelo navegador.
+- O linter apontou uma RPC SECURITY DEFINER pública em `public`; migration `20261201204916` removeu EXECUTE de PUBLIC/anon/authenticated e preservou service_role. Rechecagem confirmou ACLs corretas.
+
+### Pendências não bloqueantes
+- Auth leaked-password protection permanece desativada (configuração Auth do projeto, fora de migrations).
+- Advisories de performance do schema original: 197 RLS initplan, 69 políticas permissivas sobrepostas e 3 índices duplicados; são itens de otimização posterior, não bloqueiam o motor.
+- Três extensões existentes em `public` (pg_net, pg_trgm, unaccent) foram preservadas.

@@ -1,7 +1,10 @@
 -- Local pgTAP only. Never run in hosted PapeLemi.
 BEGIN;
-SELECT plan(38);
+SELECT plan(41);
 
+SELECT ok(NOT has_function_privilege('anon','public.papelemi_record_order_status_history()','EXECUTE'), 'anon cannot execute the order status trigger function');
+SELECT ok(NOT has_function_privilege('authenticated','public.papelemi_record_order_status_history()','EXECUTE'), 'authenticated cannot execute the order status trigger function');
+SELECT ok(has_function_privilege('service_role','public.papelemi_record_order_status_history()','EXECUTE'), 'service role retains the order status trigger function');
 SELECT ok(NOT has_schema_privilege('anon','papelemi_engine','USAGE'), 'anon cannot resolve engine objects');
 SELECT ok(has_schema_privilege('authenticated','papelemi_engine','USAGE'), 'authenticated can access the final engine API');
 SELECT ok(NOT EXISTS (
