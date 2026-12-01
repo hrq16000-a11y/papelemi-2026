@@ -17,7 +17,7 @@ SELECT ok(NOT EXISTS (
 SELECT ok(NOT EXISTS (
   SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname='papelemi_engine' AND c.relkind='S'
-    AND has_sequence_privilege('anon',c.oid,'USAGE,SELECT,UPDATE')
+    AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege('anon',c.oid,'USAGE,SELECT,UPDATE') ELSE false END
 ), 'anon has no engine sequence privileges');
 SELECT ok(NOT has_schema_privilege('anon','papelemi_private','USAGE'), 'private helper schema is not exposed to anon');
 SELECT ok(has_schema_privilege('authenticated','papelemi_private','USAGE'), 'invoker role wrapper can reach the private helper');

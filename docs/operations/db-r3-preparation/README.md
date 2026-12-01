@@ -222,3 +222,10 @@ A revisão estática não substitui o resultado do workflow. A PR permanece Draf
 sem merge e sem alteração remota. O bloqueio de shipping permanece: o painel
 deve consumir um DTO sem credenciais por handler de servidor; não conceder
 SELECT direto em \`shipping_providers\`.
+
+
+## Correções do replay local — 01/12/2026
+- O gate de exposição exige schema USAGE para `authenticated` (uso interno do wrapper de Storage) e nega USAGE a `anon`.
+- As verificações de privilégios de sequência agora usam `CASE WHEN relkind='S'` para impedir que o otimizador avalie índices como sequências.
+- O workflow cria cada migration com `supabase migration new` e aguarda um segundo entre os comandos para garantir versões distintas.
+- O primeiro replay completo executou as migrations do motor e hardening; o segundo chegou ao gate final e revelou a avaliação indevida de `has_sequence_privilege`. Os testes pgTAP ainda aguardam a correção deste gate.

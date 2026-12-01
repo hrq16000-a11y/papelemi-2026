@@ -22,7 +22,7 @@ BEGIN
      OR EXISTS (
        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
        WHERE n.nspname='papelemi_engine' AND c.relkind='S'
-         AND has_sequence_privilege('anon',c.oid,'USAGE,SELECT,UPDATE')
+         AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege('anon',c.oid,'USAGE,SELECT,UPDATE') ELSE false END
      )
      OR EXISTS (
        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
