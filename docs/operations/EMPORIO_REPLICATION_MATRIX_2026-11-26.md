@@ -379,3 +379,35 @@ A Rodada 1 não fez alterações, consultas administrativas ou validação manua
 - ESLint direcionado a `src/emp-orio/pages/admin/AdminLayout.tsx`: **PENDENTE**.
 - Inspeção visual real em 390px, 768px e 1440px: **PENDENTE**; nenhuma captura foi simulada.
 - A PR permanece Draft; sem merge e sem publicação em produção.
+## R1 — Consolidação de entrada e catálogo administrativo (01/12/2026)
+
+Checkpoint: `PAPELEMI-MULTISTORE-MASTER-FINAL-20261201`, item 18.5 autorizado pelo proprietário.
+Branch `feat/multistore-r1-consolidation-20261201`, base `5583ce115598b61dbe86eb2ad33a867d67c212b0` (PR #31, empilhada sobre #13).
+Main verificada em `74798fa131360e6ed388f538359e150a1e619578`: preservada, com 16 commits exclusivos (vitrine, SEO, documentação e pacote), cuja conciliação é requisito antes da integração definitiva. Não mesclar o stack diretamente em main.
+
+### Implementado (frontend, somente deltas)
+
+- Conferência de origem: os formulários Produto/Kit comparados com o ZIP validado e o Git Empório; a versão importada preserva o corpo funcional original e adapta namespaces/imports. Não reconstruir os módulos.
+- `src/routes/admin.tsx`: carga lazy client-only do motor administrativo original com estado de carregamento acessível; rota pública e robots noindex preservados. `src/routes/__root.tsx`: não montar providers de catálogo/carrinho público nas rotas admin, evitando a consulta pública desnecessária e duplicação de notificadores. A estrutura da vitrine permanece igual.
+- Rotas: 126 declarações explícitas de path (mais index), 107 destinos no menu executivo, nenhum destino ausente/duplicado no conjunto inspecionado. Produtos e kits conservam criação e edição no app original. Teste de links internos e match de URL direta.
+- `AdminProductForm.tsx`: não converte edição de registro ausente/erro em criação; carrega as relações originais (ocasiões, tags, segmentos e regra de pós-venda) antes de liberar edição; restaura rascunho apenas quando pronto; chave por registro e trava síncrona de envio. Payload, RPC, regras e consultas originais preservados.
+- `AdminKitForm.tsx`: edição bloqueada se o registro não carregar; erro do catálogo bloqueia salvamento; chave por registro evita reaproveitar o formulário de outro item. Busca tolerante a acentos/caixa, sem duplicar produto; preserva quantidade sugerida original e valida inteiro positivo. Corrige slug automático respeitando slug editado, alvos touch e labels; mantém composição/ordenação. A prévia /kit/:slug não existe na vitrine PapeLemi; não oferecer URL falsa (a prévia pública individual depende de integração real). `StickySaveBar.tsx`: botões explícitos não submetem implicitamente; kit usa requestSubmit nativo.
+- Componentes/helpers comuns de estados de editor (loading, indisponível, erro, pronto). Não criar dados simulados no runtime.
+- Mantido `AdminLayout.tsx` da PR #31. Nenhuma alteração em SQL, Supabase hospedado, migrations, RLS, RPCs, Storage, credenciais, permissões, flows de pagamento ou rotas da vitrine.
+
+### Gates executados localmente
+
+- Instalação com lock existente (`bun install --frozen-lockfile --ignore-scripts`); nenhuma dependência nova de projeto.
+- Vitest: **10 arquivos, 54 testes PASS**, incluindo 13 casos do editor original com mock de transporte somente nos testes; teste de route contract ampliado.
+- TypeScript: **PASS** nos dois tsconfigs (`tsconfig.order-integrity.json` e `tsconfig.emp-orio.json`).
+- `npm run build`: **PASS** client + server. `git diff --check`: PASS.
+- Lint: 0 erros/avisos nos novos componentes/helpers, rotas e testes e StickySaveBar. Os formulários importados têm 19 erros preexistentes de no-explicit-any (5 kit, 14 produto); baseline por stdin no SHA 5583ce1 confirmou os mesmos 19 erros, mais um warning de hook removido nesta alteração. Não mascarar nem desativar o gate; não há novos erros.
+- Chromium real local (141), viewport 390/768/1440, reduced-motion: URL direta /admin/kits/novo sem sessão → /admin/login, HTTP 200, noindex, scrollWidth igual ao viewport, zero pageerror. Sessão/fonte de dados fictícia **somente no harness de QA**, totalmente local, egress negado; todas as escritas bloqueadas (uma tentativa acessória bloqueada por sessão). Com sessão QA: kit pesquisou ORACAO, adicionou produto com qtd sugerida 3; produto de teste hidratou nome; scrollWidth 390/768/1440 em ambos, zero pageerror. Nenhum formulário enviado nem dado comercial consultado. Serviço local começou sem chave real, SSR confirmado; após separar providers, 0 logs de SUPABASE_SERVICE_ROLE_KEY ausente no smoke admin. Ainda há console warning de desenvolvimento do BrowserRouter dentro do TanStack (CatchNotFound/setState durante render); não confundir zero pageerror com zero warning. Validar navegação/back/forward no ambiente de integração e tratar se necessário.
+- QA não equivale a autenticação/autorizações reais, persistência, verificação de RLS ou homologação comercial. Checkout e produção não testados nesta rodada.
+
+### Feito / em andamento / bloqueado
+
+- Feito: deltas frontend implementados + gates locais acima; código apto a revisão em branch empilhada sobre PR #31.
+- Em andamento: publicar exclusivamente branch/PR Draft e observar CI/preview automático quando disponível. Não fazer merge nem deploy de produção nesta frente. Rollback do candidato: manter PR draft/fechar sem merge; preservar base 5583ce1.
+- Pendente: revisão e conciliação seletiva das 16 evoluções da main, resolver warnings de navegação e debt de tipagem quando pertinente; homologação real após gate de banco. Paridade original de personalizações suporta texto, cor, imagem e select em JSON existente; SKU/preço/estoque por combinação não comprovados no contrato atual. Não inventar novos campos. Kit original mantém protocolo update/insert + delete/insert de itens (não atômico); tratar atomicidade com frente de banco antes de homologação comercial.
+- R2 bloqueada até evidência documental do schema papelemi_engine e migrations aplicados no Supabase PapeLemi hospedado. R3 dependente de R2/migração/homologação e autorização de publicação. Nenhuma delas iniciada aqui.

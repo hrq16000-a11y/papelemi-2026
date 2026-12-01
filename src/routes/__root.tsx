@@ -130,15 +130,27 @@ function RootComponent() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
 
+  // O motor importado possui seus próprios providers e notificações. Não
+  // iniciar o carrinho/catálogo público ao abrir uma rota administrativa.
+  if (isAdminRoute) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <div className="flex min-h-screen flex-col overflow-x-hidden">
+          <main className="flex-1"><Outlet /></main>
+        </div>
+      </QueryClientProvider>
+    );
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <CartProvider>
         <CatalogProvider>
           <div className="flex min-h-screen flex-col overflow-x-hidden">
-            {!isAdminRoute && <Header />}
+            <Header />
             <main className="flex-1"><Outlet /></main>
-            {!isAdminRoute && <Footer />}
+            <Footer />
           </div>
           <Toaster />
         </CatalogProvider>
