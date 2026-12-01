@@ -292,7 +292,7 @@ Foram identificados pontos de experiência a corrigir:
 
 - Revisão estática do diff e confirmação dos componentes Sheet/Breadcrumb já existentes concluídas.
 - O primeiro status Vercel foi **pending** e, após a conclusão do build automático, passou a **failure** por erro sintático na expressão do matcher de rota; a correção está registrada abaixo.
-- A inspeção visual real em navegador nos viewports 390px, 768px e 1440px e a validação TypeScript/Lint/Build permanecem pendentes; não marcar como homologadas sem evidência.
+- No HEAD `6d1016065537d5fc15a06616c70d1fe6ff194678`, o CI comprovou TypeScript com `tsconfig.order-integrity.json` e `tsconfig.emp-orio.json` e o Preview Vercel está READY. O lint do workflow não inclui `AdminLayout.tsx`; o lint específico desse arquivo e a inspeção visual autenticada em 390px/768px/1440px continuam pendentes.
 - A rodada não identificou nem criou dependências novas de backend. A prontidão de dados dos módulos permanece fora do escopo e será tratada somente na Rodada 2, sem mocks comerciais.
 - Próxima etapa: revisão humana do diff desta PR empilhada. Não iniciar Rodada 2, não fazer merge e não publicar em produção sem nova autorização.
 
@@ -301,7 +301,7 @@ Foram identificados pontos de experiência a corrigir:
 
 O primeiro preview automático do HEAD documental `9f40e882918e7150875a37f353428da8c6c6d3e6` falhou no build por um erro sintático no predicado de rota de `AdminLayout.tsx`: uma template string escapada foi gravada com barras invertidas literais, gerando `Invalid Unicode escape sequence` na linha 52. **Não foi falha por limite de implantações.**
 
-A expressão foi corrigida para concatenação simples de strings, sem alterar a regra de navegação. A correção e esta atualização documental foram agrupadas em um único commit para evitar disparos redundantes. Aguardar o status do preview automático desse novo HEAD; não solicitar retry manual nem criar outro deployment. TypeScript, lint e inspeção visual 390px/768px/1440px continuam pendentes até evidência.
+A expressão foi corrigida para concatenação simples de strings, sem alterar a regra de navegação. A correção e a atualização documental original foram agrupadas em um único commit para evitar disparos redundantes. O HEAD posterior `6d1016065537d5fc15a06616c70d1fe6ff194678` tem Preview Vercel **READY**. O CI posterior comprovou TypeScript nos dois tsconfigs do projeto; o lint padrão do workflow não incluiu `AdminLayout.tsx`, portanto o lint específico do arquivo e a inspeção visual autenticada permanecem pendentes.
 
 ### Auditoria final do shell — cobertura de navegação (2026-12-01)
 
@@ -337,3 +337,45 @@ A matriz de integração vigente nesta branch registra:
 - Arquivo adicional é apenas esta documentação operacional.
 - Nenhum backend, contrato, módulo de negócio ou configuração de ambiente foi alterado.
 - Inspeção visual autenticada continua pendente; não declarar a Rodada 1 100% homologada até essa etapa.
+### Evidências reconciliadas — PR #31 / HEAD 6d101606 (2026-12-01)
+
+Fonte: [GitHub Actions run 46589743373](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46589743373), logs dos jobs e check-runs do SHA `6d1016065537d5fc15a06616c70d1fe6ff194678`.
+
+#### Checks exibidos pela PR (6 no total)
+
+| Check | Resultado | Evidência |
+|---|---|---|
+| Vercel deployment | SUCCESS | [Deployment READY](https://vercel.com/msolus/papelemi/2hFhtBqPrZUSkLJYCmnDF1LzMatF) |
+| Vercel Preview Comments | SUCCESS | 0 feedbacks não resolvidos |
+| Tests, targeted lint and TypeScript | SUCCESS | Job `142444359418` |
+| Replay PapeLemi migrations and verify tenant schema | SUCCESS | Job `142444359907` |
+| Reconstruct Emporio schema locally | SKIPPED | Condição da branch não satisfeita |
+| Supabase Preview | SKIPPED | Branch sem Supabase Preview associado |
+
+Resumo: **4 SUCCESS, 2 SKIPPED, 0 FAILURE, 0 PENDING**. Os SKIPPED não são aprovados; apenas não foram executados.
+
+#### Saída real do job de qualidade
+
+- Testes: `bun run test` — **9 arquivos e 39 testes aprovados**.
+- Lint executado pelo workflow: `bunx eslint --rule 'prettier/prettier: off'` sobre a lista preexistente de arquivos do workflow. Resultado: **0 erros, 1 warning** em `src/lib/cart.tsx:28:17` (`react-refresh/only-export-components`).
+- Limite importante: a lista de lint não contém `src/emp-orio/pages/admin/AdminLayout.tsx`. Portanto, o check de lint geral passou, mas **o lint específico do arquivo alterado ainda não foi executado**.
+- TypeScript executado: `bunx tsc --noEmit -p tsconfig.order-integrity.json && bunx tsc --noEmit -p tsconfig.emp-orio.json` — etapa SUCCESS, sem diagnósticos. O segundo tsconfig inclui `src/emp-orio/**/*.ts` e `src/emp-orio/**/*.tsx`, incluindo `AdminLayout.tsx`.
+- Não foi executado o comando bare `tsc --noEmit` sem `-p`; a evidência disponível é exatamente a execução com os dois tsconfigs acima.
+
+#### Build e ciclo de falha/correção
+
+- Primeiro preview do HEAD documental `9f40e882918e7150875a37f353428da8c6c6d3e6`: FAILURE por `Invalid Unicode escape sequence` na linha 52 de `AdminLayout.tsx`. A causa foi uma template string escapada gravada com barras invertidas literais no predicado de rota.
+- Correção: trocar a expressão por concatenação simples de strings, preservando a regra de navegação. Não foi falha de limite de deployments.
+- Preview do HEAD atual `6d1016065537d5fc15a06616c70d1fe6ff194678`: **READY** — https://papelemi-j2pu5adir-msolus.vercel.app.
+
+#### Banco de dados — delimitação correta
+
+A Rodada 1 não fez alterações, consultas administrativas ou validação manual em banco hospedado. O workflow `.github/workflows/papelemi-quality.yml` é idêntico ao da branch-base da PR #13 (mesmo blob SHA `588e8cb0e2883df62f718ef1acbe1787cc8954e3`) e contém um job herdado de CI que, automaticamente, executou Supabase efêmero/local no runner: `supabase start`, `supabase db reset --local --no-seed --yes`, `supabase test db` e `supabase stop`. O job passou; nenhum Supabase hospedado foi acessado ou alterado. Isso é evidência do CI herdado, não trabalho de banco da Rodada 1.
+
+#### Pendências de homologação
+
+- TypeScript dos dois projetos: **VALIDADO por CI**.
+- Lint geral configurado no workflow: **VALIDADO por CI**, com 1 warning não relacionado ao arquivo alterado.
+- ESLint direcionado a `src/emp-orio/pages/admin/AdminLayout.tsx`: **PENDENTE**.
+- Inspeção visual real em 390px, 768px e 1440px: **PENDENTE**; nenhuma captura foi simulada.
+- A PR permanece Draft; sem merge e sem publicação em produção.
