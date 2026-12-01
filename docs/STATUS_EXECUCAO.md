@@ -21,13 +21,23 @@ Consulta direta e read-only ao projeto gpdpfoxpbferjwbppcmb:
 | Tabelas em public | 15 |
 | RLS | habilitado nas 15 tabelas |
 | Políticas RLS | 30 |
-| Categorias | 4 |
-| Produtos | 8 |
-| Frases curadas | 10 |
-| Cupons | 0 |
-| Clientes | 0 |
-| Pedidos | 0 |
-| Itens de pedido | 0 |
+| Tabela public | Linhas atuais |
+|---|---:|
+| categories | 4 |
+| products | 8 |
+| curated_phrases | 10 |
+| shipping_providers | 1 |
+| shipping_settings | 1 |
+| stores | 1 |
+| user_roles | 1 |
+| coupons | 0 |
+| customers | 0 |
+| order_items | 0 |
+| orders | 0 |
+| shipping_audit_logs | 0 |
+| shipping_quote_cache | 0 |
+| shipping_quote_rate_limits | 0 |
+| shipping_rules | 0 |
 | Buckets Storage | 0 |
 | Edge Functions implantadas | 0 |
 | Migrations remotas | 10 |
@@ -169,6 +179,12 @@ Esses componentes não fazem parte da rota principal /admin, que carrega o Empor
 ### 4.3 Cutover e seed
 
 A migration 20261126020000 copia dados existentes de public para papelemi_engine com operações de seed. Não cria sincronização bidirecional ou contínua.
+
+O seed contempla dez grupos/tabelas: categories, products, customers, coupons, shipping_settings, shipping_providers, shipping_rules, shipping_audit_logs, orders e order_items. A migration usa ON CONFLICT DO NOTHING, portanto é uma cópia inicial idempotente, não uma atualização posterior dos registros já existentes.
+
+Com os counts exatos consultados no banco hospedado, o conjunto atual a preservar é: 4 categorias, 8 produtos, 1 provedor de frete, 1 configuração de frete, 1 registro de loja, 1 papel administrativo e 10 frases curadas. Não há clientes, pedidos, itens, cupons, regras ou logs de frete.
+
+curated_phrases e stores não são copiados para papelemi_engine. As frases permanecem como extensão public da PapeLemi. O papel administrativo é copiado separadamente pela migration-base usando a identidade Auth já existente; não cria usuário Auth novo. Nenhum objeto binário de Storage é copiado.
 
 Após o cutover:
 - os módulos operacionais ativos devem gravar e ler papelemi_engine;
