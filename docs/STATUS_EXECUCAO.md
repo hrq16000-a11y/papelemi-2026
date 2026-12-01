@@ -70,6 +70,17 @@ pg_cron, pg_net, pg_trgm e unaccent estão disponíveis no PostgreSQL, mas ainda
 
 A migration candidata do motor solicita essas extensões e prevê criar o bucket vazio, preservando a configuração existente caso já exista.
 
+### 1.4 Schema hospedado versus contrato do código candidato
+
+A introspecção de information_schema confirmou:
+- public.categories tem somente slug, name, description, image, sort e store_key. Não possui active nem archived_at.
+- public.products possui published, mas não possui archived_at.
+- public.orders não possui order_code, payment_status, payment_method, paid_at, tracking_code ou tracking_url.
+
+As migrations 20261125220000 e 20261125223000 da branch candidata adicionam esses campos e tabelas de operações Order 360 e ciclo de vida do catálogo. Elas ainda não constam no histórico remoto.
+
+Consequência: não publicar o código candidato que dependa desses contratos antes de reconciliar e aplicar, de forma controlada, as migrations correspondentes. O CI local da PR #13 não substitui essa implantação hospedada.
+
 ## 2. Divergência entre histórico remoto e Git
 
 ### 2.1 Histórico efetivamente aplicado no Supabase
