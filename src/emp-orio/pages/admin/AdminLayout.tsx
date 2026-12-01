@@ -2,6 +2,8 @@ import logoImg from "@/emp-orio/assets/papelemi-mark.svg";
 import { useEffect, useState } from 'react';
 import { useNavigate, Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/emp-orio/hooks/useAuth';
+import { AdminStoreProvider, useAdminStore, type AdminStoreAdapter } from '@/emp-orio/contexts/AdminStoreContext';
+import AdminStoreSwitcher from '@/emp-orio/components/admin/AdminStoreSwitcher';
 import { Button } from '@/emp-orio/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/emp-orio/components/ui/collapsible';
 import {
@@ -266,10 +268,13 @@ function AdminSidebarContent({
   );
 }
 
-const AdminLayout = () => {
+type AdminLayoutAuth = ReturnType<typeof useAuth>;
+
+const AdminLayoutShell = ({ auth }: { auth: AdminLayoutAuth }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isAdmin, loading, signOut } = useAuth();
+  const { user, isAdmin, loading, signOut } = auth;
+  const { clearStoreContext } = useAdminStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [advanced, setAdvanced] = useState<boolean>(() => {
     try { return localStorage.getItem('admin_advanced_mode') === '1'; } catch { return false; }
@@ -308,6 +313,7 @@ const AdminLayout = () => {
   }, [location.pathname]);
 
   const handleSignOut = async () => {
+    clearStoreContext();
     await signOut();
     navigate('/admin/login');
   };
@@ -414,7 +420,10 @@ const AdminLayout = () => {
                   )}
                 </BreadcrumbList>
               </Breadcrumb>
-              <AdminMotionPreference userId={user.id} />
+              <div className="flex min-w-0 items-center gap-2">
+                <AdminStoreSwitcher />
+                <AdminMotionPreference userId={user.id} />
+              </div>
             </div>
             <BackToHomeSections />
             <Outlet />
@@ -425,6 +434,15 @@ const AdminLayout = () => {
         <AdminCommandPalette />
       </div>
     </Sheet>
+  );
+};
+
+const AdminLayout = ({ storeAdapter }: { storeAdapter?: AdminStoreAdapter } = {}) => {
+  const auth = useAuth();
+  return (
+    <AdminStoreProvider userId={auth.user?.id ?? null} adapter={storeAdapter}>
+      <AdminLayoutShell auth={auth} />
+    </AdminStoreProvider>
   );
 };
 
