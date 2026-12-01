@@ -455,3 +455,240 @@ Tentativa de execução:
 - Não há message_id, edit_id, commit_sha, diff ou migration gerada que possa ser atribuída ao Lovable nesta tentativa.
 
 **Resultado:** execução aprovada, mas bloqueada tecnicamente pela indisponibilidade da integração Lovable. Nenhum crédito/Max Mode foi solicitado por esta tentativa; nenhuma alteração de schema ou de banco foi realizada. A migration continua pendente. Retomar diretamente no envio da tarefa ao projeto Lovable quando a integração estiver disponível, sem repetir a auditoria read-only já documentada.
+
+
+## 12. DB-R3 — clone estrutural, replay e gate hospedado
+
+**Código:** PAPELEMI-DB-R3-ENGINE-CLONE-20261201  
+**Continuidade:** PAPELEMI-DB-R2-LOVABLE-BLOCKED-4D2FA38-20261201  
+**Escopo desta micro-rodada:** reconciliar e validar os artefatos versionados do clone, inspecionar a segurança e preparar o gate hospedado. Nenhuma migration foi editada ou criada manualmente; nenhuma escrita foi executada no Supabase hospedado.
+
+### 12.1 Fonte autorizada e proveniência
+
+Fonte única do schema Empório:
+- Repositório: hrq16000-a11y/emporiolelecute-2026
+- Commit fixado: d01d843c266b5a32d03af22eeaac6eda4a7fcf0f
+- Árvore verificada: 199 migrations Supabase e 15 migrations Drizzle.
+- EMPORIO_SCHEMA_SNAPSHOT_README.md declara replay local das migrations versionadas, sem consulta ao banco hospedado, com seed.sql desativado.
+- Nenhuma introspecção, dump ou conexão ao Supabase Empório foi tentada.
+- Nenhum dado comercial, usuário Auth, pagamento, mídia, credencial ou segredo do Empório foi importado.
+
+A fonte não comprova o estado de qualquer banco hospedado Empório. A paridade demonstrável é com o commit e as migrations versionadas.
+
+### 12.2 Estado Git e isolamento das frentes
+
+- main PapeLemi permanece em 74798fa131360e6ed388f538359e150a1e619578.
+- PR #13 permanece aberta e Draft, HEAD a2917faf54ff2c39d2f2dc2e84dd70e152614283, base feat/papelemi-consolidated-admin-checkout-01-20261125. Não foi modificada.
+- A comparação da branch da PR #13 com main retorna divergência: 142 commits à frente e 16 atrás. Não integrar essa PR diretamente em main sem conciliar sua base.
+- PR #30 permanece aberta e Draft, base main, somente documentação.
+- Branch desta orquestra: docs/db-parity-audit-20261201.
+- A branch candidata da PR #13 contém 17 arquivos de migration SQL: as 10 versões-base do Git mais as 7 migrations candidatas do motor.
+- **Não existe** 20261201120000_reconcile_orders_service_role_only.sql na branch candidata nem na branch documental. A migration foi discutida em chat, mas não foi gerada/registrada como artefato versionado. Não declarar DB-R2 concluída.
+
+### 12.3 Replay isolado — evidência existente
+
+Execução GitHub Actions #198:
+- Run ID: 45768416997
+- URL: https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/45768416997
+- Commit testado: a2917faf54ff2c39d2f2dc2e84dd70e152614283
+- Data: 26/11/2026
+- Workflow: papelemi-quality.yml
+
+O job Replay PapeLemi migrations and verify tenant schema iniciou Supabase local em Docker e executou supabase db reset --local --no-seed --yes. O log confirma aplicação das 17 migrations, incluindo:
+- 20261125220000 — Order 360;
+- 20261125223000 — ciclo de vida do catálogo;
+- 20261126000000 — schema papelemi_engine;
+- 20261126001000 — replay Drizzle;
+- 20261126010000 — bootstrap admin;
+- 20261126015000 — contrato storefront/rate limit;
+- 20261126020000 — seed PapeLemi.
+
+supabase test db passou:
+- 7 arquivos pgTAP;
+- 185 testes;
+- resultado PASS;
+- nenhum acesso ao Supabase hospedado.
+
+O job de validação estática passou 28/28 verificações:
+- 150 tabelas-fonte;
+- 88 funções-fonte;
+- 95 triggers;
+- 309 índices explícitos;
+- 4 views convencionais;
+- 5 enums;
+- search_path fixo nas funções;
+- sem grants anônimos no schema do motor;
+- sem DML destrutivo ou DROP nas migrations candidatas;
+- cliente administrativo e Edge Functions direcionados ao schema isolado.
+
+A suíte de aplicação também passou: 39 testes unitários em 9 arquivos, TypeScript nos dois projetos de configuração, build e lint direcionado sem erros (um aviso de Fast Refresh).
+
+**Limite da evidência:** este replay ocorreu em 26/11/2026, antes da migration de drift de 01/12 e antes de qualquer hardening adicional DB-R2. Não é um replay novo da cadeia já reconciliada. O job reconstruct-emporio-schema do mesmo workflow foi skipped; a evidência de reconstrução local das 199 migrations Empório está no EMPORIO_SCHEMA_SNAPSHOT_README.md, não nesse job #198. O ambiente desta sessão não possui Docker/Supabase CLI nem acesso de rede para repetir o replay local; por isso, a evidência existente foi reutilizada sem criar uma rodada de testes redundante.
+
+### 12.4 Contagem estrutural reconciliada
+
+O teste pgTAP papelemi_engine_schema.test.sql confirma:
+- 150 tabelas-fonte = 144 do replay Supabase + 6 Drizzle;
+- 88 funções-fonte;
+- 95 triggers;
+- 246 policies RLS dentro de papelemi_engine;
+- 151 tabelas com RLS habilitado: 150 tabelas-fonte + shipping_quote_rate_limits, tabela auxiliar específica PapeLemi;
+- 309 índices explícitos-fonte;
+- 4 views convencionais;
+- 1 materialized view admin_audit_timeline;
+- 5 tipos enum.
+
+A validação estática encontra 250 declarações CREATE POLICY nas migrations: 246 policies do schema engine e 4 policies de Storage. Não confundir as 250 declarações totais com as 246 policies do engine.
+
+A contagem de 150 é a paridade do schema-fonte; o total operacional dentro do engine inclui a tabela auxiliar PapeLemi de rate limit, resultando em 151 tabelas e 151 tabelas com RLS.
+
+### 12.5 Seed — apenas dados próprios da PapeLemi
+
+Consulta read-only atual ao Supabase dedicado PapeLemi, projeto gpdpfoxpbferjwbppcmb:
+
+| Origem public | Linhas |
+|---|---:|
+| categories | 4 |
+| products | 8 |
+| shipping_providers | 1 |
+| shipping_settings | 1 |
+| stores | 1 |
+| user_roles | 1 |
+| curated_phrases | 10 |
+| customers | 0 |
+| orders | 0 |
+| order_items | 0 |
+| coupons | 0 |
+| shipping_rules | 0 |
+| shipping_audit_logs | 0 |
+| shipping_quote_cache | 0 |
+| shipping_quote_rate_limits | 0 |
+
+A migration 20261126020000 copia somente linhas com store_key='papelemi' de public para papelemi_engine. Ela contém destinos para categories, products, customers, coupons, shipping_settings, shipping_providers, shipping_rules, shipping_audit_logs, orders e order_items. Usa ON CONFLICT DO NOTHING; é um seed inicial idempotente, não uma sincronização contínua.
+
+Com os counts atuais, o resultado esperado é 4 categorias, 8 produtos, 1 provedor e 1 configuração de frete; customers, coupons, rules, logs, orders e items permanecem em zero. A migration não copia stores nem curated_phrases; ambos permanecem como extensões PapeLemi-only em public.
+
+A migration 20261126010000 reutiliza a identidade Auth PapeLemi já existente para criar o perfil e papel administrativo no engine. Não cria novo usuário Auth. No replay local, o teste de bootstrap usa uma identidade sintética em transação revertida; não representa importação da identidade hospedada real. A cópia do papel real será confirmada somente após aplicação controlada no alvo.
+
+Não foi extraída do log CI uma tabela de counts pós-seed para todos os destinos; a migration contém verificações de consistência de produtos, categorias e pedidos. Os counts acima são do public hospedado e foram usados para calcular o seed esperado, não são apresentados como consulta pós-replay local.
+
+### 12.6 Fonte única de verdade — caminho ativo e endpoints legados
+
+Caminho ativo do candidato:
+- src/routes/admin.tsx monta src/emp-orio/EmporioAdminApp.jsx.
+- O EmporioAdminApp carrega as páginas administrativas originais.
+- src/emp-orio/integrations/supabase/client.ts direciona .from() e .rpc() para .schema('papelemi_engine'); Auth e Storage continuam no projeto PapeLemi.
+- src/lib/engine.server.ts cria o cliente server-side com service_role e schema papelemi_engine.
+- src/lib/catalog.repository.server.ts lê catálogo pelo engine.
+- getCatalog, validateCoupon, getOrderQuote, createOrder e getOrderStatus usam o engine no caminho de vitrine/checkout.
+- As páginas ativas de pedidos, produtos, clientes e cupons importam o cliente proxy do engine; frete usa os módulos administrativos originais.
+
+Portanto, o caminho principal candidato foi arquitetado para usar o mesmo motor. Isso ainda não equivale a homologação ponta a ponta no hosted, pois o schema ainda não existe no Supabase PapeLemi.
+
+Endpoints antigos de src/lib/shop.functions.ts que ainda consultam public:
+- getCuratedPhrases, listAdminPhrases, savePhrase, deletePhrase: **manter em public**, pois curated_phrases é extensão exclusiva da PapeLemi e não pertence ao snapshot Empório.
+- getMyRole/requireAdmin: **remover se sem consumidores ativos; caso permaneça, adaptar ao contrato de identidade do engine**.
+- listOrders, listCustomers, saveCustomer, getOrderDetails, setOrderStatus: **legado; adaptar ao engine se reativado ou remover após prova de ausência de consumidores**.
+- listAdminProducts, saveProduct, setProductPublished, archiveProduct, restoreProduct, deleteProduct: **legado; adaptar ao engine se reativado ou remover após prova de ausência de consumidores**.
+- listAdminCategories, saveCategory, setCategoryActive, archiveCategory, restoreCategory, deleteCategory: **legado; adaptar ao engine se reativado ou remover após prova de ausência de consumidores**.
+- listAdminCoupons, saveCoupon, deleteCoupon: **legado; adaptar ao engine ou remover**. Não manter uma segunda fonte de cupons em public.
+- listShippingSettings, updateShippingSettings, listShippingProviders, updateShippingProvider, listShippingRules, saveShippingRule, deleteShippingRule, listShippingAuditLogs: **legado; adaptar ao engine ou remover**.
+
+src/components/admin/EmporioOrdersPanel.tsx e ShippingAdminPanel.tsx chamam parte desses endpoints antigos. Eles não são montados pelo entrypoint /admin inspecionado, que usa EmporioAdminApp, mas continuam no repositório. Classificação atual: fora do fluxo principal; remover somente depois de confirmar todo o grafo de imports, ou adaptar antes de reativar. Não os considerar já removidos.
+
+### 12.7 Hardening DB-R2 — gaps confirmados no candidato
+
+A leitura estática das migrations confirmou que os requisitos DB-R2 ainda não foram atendidos:
+
+1. cleanup_pdp_badge_events() é SECURITY DEFINER e recebe GRANT ALL para authenticated e service_role. Deve ser restrita ao servidor ou ter autorização explícita.
+2. mark_visitor_as_lead(uuid,text) é SECURITY DEFINER e recebe GRANT ALL para authenticated e service_role. O chamador encontrado na Edge Function track-visit usa service_role; o grant authenticated não é necessário para esse caminho.
+3. has_role(uuid,app_role) é SECURITY DEFINER, recebe EXECUTE para authenticated e não compara o argumento _user_id com auth.uid(). anon não pode executar, mas um usuário autenticado pode consultar papéis de outros IDs. Falta guarda de identidade.
+4. track_pdp_funnel_batch(jsonb) recebe EXECUTE para authenticated e service_role, com PUBLIC revogado. src/emp-orio/lib/analytics.ts ainda envia o batch diretamente do navegador usando a publishable key. Visitantes sem sessão usam anon e terão a chamada negada.
+5. A Edge Function track-visit usa service_role para mark_visitor_as_lead, track_pageview e track_heartbeat, mas não recebe nem encaminha track_pdp_funnel_batch. A telemetria anônima do funil ainda não foi transferida para um endpoint server-side.
+6. A migration-base concede privilégios padrão ALL a authenticated em TABLES, SEQUENCES e FUNCTIONS. O hardening existente revoga defaults de anon, mas não revoga os defaults amplos de authenticated. O teste atual verifica a ausência de defaults de anon, não a de authenticated.
+
+Os testes atuais comprovam que anon não tem acesso ao schema, tabelas e RPCs do engine, que o checkout privilegiado é SECURITY INVOKER e service_role-only, e que grants perigosos de TRUNCATE/TRIGGER/REFERENCES foram removidos. Eles **não** comprovam os seis pontos acima.
+
+**Bloqueio de execução:** a integração do agente Lovable falhou internamente na tentativa anterior. Conforme AGENTS.md e a ordem DB-R3, nenhuma migration ou alteração de schema será criada manualmente para contornar isso. O hardening DB-R2 permanece pendente do fluxo gerenciado Lovable. Não foi feita nova tentativa nesta micro-rodada.
+
+### 12.8 Isolamento multi-loja — decisão estrutural
+
+A estratégia atual é **schema isolado por loja**, não tabelas compartilhadas com store_key obrigatório em todo o motor.
+
+- papelemi_engine contém a estrutura operacional isolada da PapeLemi.
+- public.stores permanece como registry PapeLemi com uma linha.
+- curated_phrases permanece em public como extensão PapeLemi-only.
+- O snapshot Empório não tem store_key em todas as tabelas e não é um motor multi-tenant compartilhado.
+
+Decisão: não inserir o Empório dentro de papelemi_engine. Uma futura operação conjunta exigirá schema separado por loja (por exemplo, um schema próprio Empório) ou projeto Supabase separado, com grants, RLS, Auth, Storage, Edge Functions, cron e segredos independentes. A existência do schema PapeLemi ainda não prova isolamento multi-loja operacional entre duas lojas, pois o Empório não foi migrado nem homologado aqui.
+
+### 12.9 Estado hospedado PapeLemi — somente leitura
+
+Nova verificação read-only no projeto gpdpfoxpbferjwbppcmb:
+- 10 migrations remotas;
+- 15 tabelas em public;
+- schema papelemi_engine inexistente;
+- 0 buckets em Storage;
+- 0 Edge Functions implantadas;
+- 1 usuário Auth e 1 identidade Auth;
+- public counts preservados conforme tabela da seção 12.5.
+
+Nenhuma escrita, DDL, DML, migration, deploy ou alteração de configuração foi executada no hosted.
+
+### 12.10 Ordem cronológica correta da cadeia
+
+Há uma inconsistência na sequência sugerida no pedido: a versão 20261201120000 tem timestamp posterior às migrations do motor 20261126000000–20261126020000. O Supabase CLI ordena migrations pelo version/timestamp; portanto, essa migration será executada **depois** da cadeia 20261126, não antes dela.
+
+Ordem a reconciliar antes de qualquer db push:
+1. As 10 versões já aplicadas no remoto, incluindo 20261125082207.
+2. Resolver a divergência Git 20261125082500 versus remoto 20261125082207 sem repair destrutivo e sem assumir que os SQLs são idênticos.
+3. Aplicar, em ordem cronológica, as migrations candidatas 20261125213419, 20261125214907, 20261125215858, 20261125215901, 20261125220000, 20261125223000, 20261126000000, 20261126001000, 20261126010000, 20261126015000 e 20261126020000, após validar o estado e o histórico.
+4. Registrar a nova migration DB-R2 pelo fluxo gerenciado Lovable. Se mantiver o timestamp 20261201120000, ela será a última da cadeia e normalizará o estado final de public.orders/order_items.
+5. Adicionar as migrations novas de hardening DB-R2 pelo mesmo fluxo gerenciado e repetir replay local/pgTAP antes de qualquer aplicação hospedada.
+
+A sequência acima é runbook proposto, não autorização nem confirmação de aplicação.
+
+### 12.11 Backup, rollback e gate de implantação
+
+**Backup verificável:** ainda não existe evidência de snapshot PapeLemi criado nesta rodada, nem ID/data de backup, checksum ou restauração de teste. O ZIP mencionado na documentação anterior é artefato do Empório e não substitui backup do projeto PapeLemi. Antes da aplicação:
+1. Criar backup do projeto PapeLemi pelo mecanismo suportado no plano atual.
+2. Registrar identificador, data/hora, escopo e retenção.
+3. Restaurar em ambiente isolado e verificar schema public, 15 tabelas e counts da seção 12.5. Não criar branch Supabase paga sem confirmar custo.
+
+**Rollback preparado, não testado:**
+- Se uma migration falhar antes do commit, interromper a cadeia e preservar logs; não corrigir o histórico remotamente por tentativa.
+- Se o schema for aplicado, mas o código falhar, voltar a aplicação para a versão anterior e manter papelemi_engine intacto para análise; não executar DROP SCHEMA/CASCADE nem apagar dados.
+- Se houver corrupção de dados após cutover, restaurar o backup verificado em projeto isolado e reconciliar antes de apontar a aplicação. Não usar supabase db reset no hosted.
+- A remoção física do engine não faz parte do rollback automático; exige plano separado, prova de ausência de dependências e autorização.
+
+**Instrução gerenciada para o Lovable:** no projeto PapeLemi 823eb0e0-f279-48fa-bea8-45a106062765, solicitar ao agente que leia AGENTS.md, reconcilie a cadeia acima e gere somente migrations aditivas por seu fluxo gerenciado. Não editar supabase/migrations/ ou drizzle/ manualmente; não alterar PR #13; não importar dados Empório; não aplicar hosted, fazer merge ou publicar. O agente deve devolver diff, commit e resultado do replay local. A conexão de automação Lovable permanece bloqueada; quando falhar, parar e entregar esta instrução para execução humana na UI.
+
+**Data API após aplicação:** confirmar no Dashboard a exposição efetiva de papelemi_engine; conferir que anon não recebe USAGE, que authenticated/service_role recebem somente os grants previstos, que todas as tabelas do engine têm RLS e que não há defaults amplos para authenticated. Conferir Edge Functions implantadas, bucket vazio product-images, Auth e RPCs. A configuração local supabase/config.toml inclui papelemi_engine; isso não prova que o schema esteja exposto no projeto hospedado.
+
+**Gate único:** nenhuma aplicação no projeto gpdpfoxpbferjwbppcmb antes da autorização literal APLICAR-ENGINE-PAPELEMI.
+
+### 12.12 Conclusão desta micro-rodada
+
+**Feito e evidenciado**
+- Fonte versionada Empório fixada em d01d843c.
+- 199 migrations Supabase + 15 migrations Drizzle inventariadas.
+- Replay local candidato da PapeLemi em CI: 17 migrations, 7 arquivos pgTAP, 185 testes PASS.
+- Validador estrutural: 28/28.
+- Contagens estruturais reconciliadas com os testes.
+- Seed e dados atuais PapeLemi documentados.
+- Caminho principal admin/storefront/checkout direcionado ao engine no código candidato.
+- Estado hosted verificado read-only.
+
+**Pendente**
+- Gerar migration 20261201120000 pelo fluxo Lovable; arquivo não existe.
+- Corrigir os seis gaps DB-R2 de RPC, telemetria e default privileges pelo fluxo gerenciado.
+- Adicionar assertions pgTAP para esses gaps e para os counts de seed.
+- Reconciliar endpoints legados e provar que nenhum fluxo ativo grava em public para preço, estoque, cupom, frete, pedido ou cliente.
+- Reexecutar replay local com as migrations novas.
+- Criar backup PapeLemi verificável e testar restauração.
+- Confirmar Data API, Storage, Auth e implantar Edge Functions necessárias.
+- Obter a autorização APLICAR-ENGINE-PAPELEMI antes de qualquer escrita hosted.
+
+**Rodadas restantes estimadas:** 3 micro-rodadas para o cutover seguro da PapeLemi: (1) Lovable DB-R2 hardening + replay local; (2) backup/restauração e aplicação hospedada autorizada; (3) validação pós-aplicação de Data API, Auth, Storage, Edge Functions e fluxos. A futura entrada do Empório exige uma frente multi-loja separada e não está incluída nessa contagem.
+
+**Estado:** clone estrutural candidato validado em ambiente local no CI; não aplicado ao hosted; hardening DB-R2 pendente; não declarar integração operacional concluída.
