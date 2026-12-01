@@ -774,3 +774,10 @@ GitHub Actions run #198, ID `45768416997`, no commit `a2917faf54ff2c39d2f2dc2e84
 - Portanto, a aplicação foi **bloqueada preventivamente**. Nenhuma migration foi aplicada; nenhum dado, usuário, policy, schema, bucket, função, segredo ou configuração hospedada foi modificado.
 
 **Próximo passo permitido:** anexar e registrar as evidências Playwright R1; depois concluir o hardening pelo fluxo gerenciado Lovable, revalidar o replay e fechar a reconciliação de histórico. Somente após backup e gate literal será possível executar o apply controlado e validar a Data API.
+
+
+### 14.5 Artefatos da homologação R1
+- A busca na Library localizou o script `papelemi-admin-shell-r1-check.mjs` (35.711 bytes), mas não localizou `admin-shell-r1-results.json` nem as seis capturas PNG geradas.
+- O script está configurado para verificar branch `feat/papelemi-admin-ui-parity-r1-20261201` e HEAD `5583ce115598b61dbe86eb2ad33a867d67c212b0`; exige Chrome CDP autenticado manualmente, Playwright já instalado, os dois TSCs e ESLint direcionado.
+- O script declara expressamente que bloqueia consultas de dados de negócio e todas as mutações durante a inspeção. Portanto, mesmo sua execução bem-sucedida homologaria somente o Shell R1; não validaria consumo de dados reais do DB-R3.
+- Até que os artefatos sejam anexados e revisados, o estado auditável da homologação visual continua pendente, apesar da confirmação textual do usuário nesta conversa.
