@@ -160,8 +160,8 @@ não faz parte da presente revisão.
 - [ ] Confirmar head real das branches/PRs e ausência de 082500 em outros alvos.
 - [ ] Materializar propostas em branch de implementação isolada, usando
   migrations novas geradas pelo Supabase CLI (fixar versão e SHA).
-  [05-test-baseline.patch](05-test-baseline.patch) ajusta teste e validador de
-  estrutura; [05-security-contract.test.sql](05-security-contract.test.sql)
+  [05-test-baseline.patch](05-test-baseline.patch) ajusta a asserção de search_path;
+  o validador do repositório é atualizado diretamente neste branch; [05-security-contract.test.sql](05-security-contract.test.sql)
   é pgTAP novo. Executar replay em Supabase LOCAL/CI isolado:
   `supabase db reset --local --no-seed --yes`; `supabase test db`.
   Rodar ambos os estágios, incluindo teste de API com JWT anon, Auth

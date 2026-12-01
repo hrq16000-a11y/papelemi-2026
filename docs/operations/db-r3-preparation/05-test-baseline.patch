@@ -12,8 +12,3 @@
  SELECT ok(has_schema_privilege('authenticated','papelemi_engine','USAGE'), 'authenticated role can access the engine schema');
  SELECT ok(has_schema_privilege('service_role','papelemi_engine','USAGE'), 'service role can access the engine schema');
  SELECT ok(NOT has_schema_privilege('anon','papelemi_engine','USAGE'), 'anonymous role cannot access the engine schema');
---- a/scripts/emp-orio/validate-papelemi-engine-migration.mjs
-+++ b/scripts/emp-orio/validate-papelemi-engine-migration.mjs
-@@ -79,1 +79,1 @@
--check("schema remains isolated and private", migration.includes("GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;") && migration.includes("REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon;"));
-+check("schema remains isolated and private", migration.includes("REVOKE ALL ON SCHEMA papelemi_engine FROM authenticated;") && !migration.includes("ALTER ROLE authenticator SET pgrst.db_schemas") && migration.includes("REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon;"));
