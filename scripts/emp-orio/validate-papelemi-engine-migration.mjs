@@ -2,12 +2,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const root = process.cwd();
-const migrationPath = path.join(root, "supabase/migrations/20261126000000_create_papelemi_engine_schema.sql");
-const drizzleMigrationPath = path.join(root, "supabase/migrations/20261126001000_replay_emporio_drizzle_operational_schema.sql");
+const migrationPath = path.join(root, "supabase/migrations/20261201204542_create_papelemi_engine_schema.sql");
+const drizzleMigrationPath = path.join(root, "supabase/migrations/20261201204556_replay_emporio_drizzle_operational_schema.sql");
 const clientPath = path.join(root, "src/emp-orio/integrations/supabase/client.ts");
 const typesPath = path.join(root, "src/emp-orio/integrations/supabase/types.ts");
 const testPath = path.join(root, "supabase/tests/papelemi_engine_schema.test.sql");
-const bootstrapMigrationPath = path.join(root, "supabase/migrations/20261126010000_bootstrap_papelemi_engine_admin.sql");
+const bootstrapMigrationPath = path.join(root, "supabase/migrations/20261201204609_bootstrap_papelemi_engine_admin.sql");
 const bootstrapTestPath = path.join(root, "supabase/tests/papelemi_engine_admin_bootstrap.test.sql");
 const sourceProjectRef = "xfqffqxqiuqauefrrcxn";
 const targetProjectRef = "gpdpfoxpbferjwbppcmb";
