@@ -637,16 +637,26 @@ Nenhuma escrita, DDL, DML, migration, deploy ou alteração de configuração fo
 
 ### 12.10 Ordem cronológica correta da cadeia
 
-Há uma inconsistência na sequência sugerida no pedido: a versão 20261201120000 tem timestamp posterior às migrations do motor 20261126000000–20261126020000. O Supabase CLI ordena migrations pelo version/timestamp; portanto, essa migration será executada **depois** da cadeia 20261126, não antes dela.
+Há duas divergências distintas e uma incompatibilidade de ordenação:
 
-Ordem a reconciliar antes de qualquer db push:
-1. As 10 versões já aplicadas no remoto, incluindo 20261125082207.
-2. Resolver a divergência Git 20261125082500 versus remoto 20261125082207 sem repair destrutivo e sem assumir que os SQLs são idênticos.
-3. Aplicar, em ordem cronológica, as migrations candidatas 20261125213419, 20261125214907, 20261125215858, 20261125215901, 20261125220000, 20261125223000, 20261126000000, 20261126001000, 20261126010000, 20261126015000 e 20261126020000, após validar o estado e o histórico.
-4. Registrar a nova migration DB-R2 pelo fluxo gerenciado Lovable. Se mantiver o timestamp 20261201120000, ela será a última da cadeia e normalizará o estado final de public.orders/order_items.
-5. Adicionar as migrations novas de hardening DB-R2 pelo mesmo fluxo gerenciado e repetir replay local/pgTAP antes de qualquer aplicação hospedada.
+- O Supabase remoto já registra 20261125082207.
+- A branch Git da PR #13 contém 20261125082500_restrict_order_table_to_server_role.sql, que não está no histórico remoto.
+- A nova versão proposta 20261201120000 tem timestamp posterior a todas as migrations do motor 20261126.
 
-A sequência acima é runbook proposto, não autorização nem confirmação de aplicação.
+O replay local CI #198 aplicou o arquivo Git 082500, não o registro remoto 082207. Portanto, o replay verde não prova que a cadeia local e o histórico remoto sejam idênticos.
+
+O arquivo Git 082500, já inspecionado, revoga grants de anon/authenticated em public.orders, concede permissões a service_role e remove duas policies conhecidas com DROP POLICY IF EXISTS. Ele não cobre order_items. O SQL original remoto 082207 não foi recuperado; não afirmar equivalência exata.
+
+O Supabase CLI ordena migrations pelo timestamp. Assim, a ordem real não pode colocar 20261201120000 antes de 20261126000000. Se mantido esse timestamp, o drift reconciliation será executado por último.
+
+Sequência para a futura aplicação, sujeita à revisão gerenciada:
+1. Preservar as 10 versões já aplicadas no remoto, inclusive 20261125082207.
+2. Tratar 20261125082500 como versão Git pendente. Antes de db push, o fluxo gerenciado deve comparar seu efeito com o estado remoto e decidir explicitamente se ela será aplicada como migration adicional idempotente. Não executar push cego, não reparar o histórico por suposição e não alterar o registro 082207.
+3. Depois da decisão sobre 082500, aplicar as migrations candidatas restantes em ordem cronológica: 20261125213419, 20261125214907, 20261125215858, 20261125215901, 20261125220000, 20261125223000, 20261126000000, 20261126001000, 20261126010000, 20261126015000 e 20261126020000.
+4. Registrar pelo fluxo gerenciado Lovable a nova migration de reconciliação de orders/order_items. Se usar 20261201120000, ela será aplicada depois de 20261126020000.
+5. Gerar também as migrations aditivas de hardening DB-R2, com timestamps posteriores à cadeia existente, e repetir replay local/pgTAP com todas as migrations novas antes da aplicação hospedada.
+
+Não inserir artificialmente 20261201120000 antes de 20261126000000. Não renomear migrations existentes nem alterar a ordem histórica. A cadeia acima é runbook proposto, não autorização nem confirmação de aplicação.
 
 ### 12.11 Backup, rollback e gate de implantação
 
