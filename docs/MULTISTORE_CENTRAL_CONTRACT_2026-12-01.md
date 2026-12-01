@@ -17,3 +17,13 @@ Frente banco existente é responsável por inventário offline do dump, compara�
 3. Restaurar/importar em ambiente isolado pela frente banco, reconciliar dados, testar acesso cruzado negado, validar todos os módulos e migração/cutover com rollback. Só então publicar mediante gates e autorização.
 ## Estado
 Feito: decisão registrada, ZIPs inspecionados estruturalmente e hashes calculados. Em andamento: documentação espelhada em branches próprias. Pendente: armazenamento privado durável, inventário lógico do backup, conciliação com frente banco, implementação e homologação multilojas. Nenhuma migração, alteração runtime ou publicação realizada nesta rodada.
+
+## Decisões comerciais definitivas — 01/12/2026 15:03 BRT
+Aprovadas explicitamente pelo proprietário; prevalecem sobre propostas anteriores incompatíveis.
+- Ambos os domínios acessam o mesmo painel e a mesma identidade administrativa central. Não pressupor cookies compartilhados entre domínios: definir fluxo seguro de autenticação central, sem tokens em URLs.
+- Contas de clientes independentes por loja, inclusive quando o e-mail coincide; autorização e recuperação de conta respeitam o tenant. Catálogos completamente independentes. Pedidos e relatórios exclusivamente da loja selecionada, sem visão agregada.
+- Pagamentos, WhatsApp, frete e integrações configuráveis individualmente por loja. Credenciais exclusivamente no servidor e isoladas.
+- Criar novas lojas pelo painel, incluindo tema, domínio e configurações; provisionamento autorizado, domínio verificado, isolamento fail-closed desde a criação. Preservar integralmente as duas vitrines atuais; compartilhar somente motor.
+- Produtos: atributos flexíveis combináveis (tipo, tamanho, cor, modelo, quantidade, kit, unitário), referência funcional Shopee, sem marketplace. Reutilizar implementação original antes de complementar. Proposta técnica: SKU, preço, estoque, imagens e disponibilidade por combinação quando aplicável; distinguir quantidade comprada de tamanho de kit; validar preço/estoque no servidor, preservar personalização e encomendas. Não impor atributos obrigatórios universais.
+- Infraestrutura: Supabase Free, sem depender de backup automático pago; aproveitar exportações manuais existentes e versionamento Lovable/GitHub (não equivalem a backup do banco externo). Não adicionar Neon, serviços pagos ou Max Mode. Ausência de backup pago não bloqueia desenvolvimento; importação não destrutiva e validação antes de cutover continuam obrigatórias. Não interferir na frente paralela do banco.
+- Próximo passo: inspeção direcionada de catálogo/variações e pontos de acoplamento do motor; implementar apenas deltas comprovados, sem duplicar módulos nem alterar banco nesta frente.
