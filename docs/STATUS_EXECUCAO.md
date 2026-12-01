@@ -147,7 +147,7 @@ A cópia inicial não equivale a sincronização contínua: mudanças posteriore
 
 O código da PR #13 já possui engineAdmin(), que utiliza service-role no servidor e seleciona papelemi_engine. Esse caminho não funcionará no Supabase hospedado enquanto o schema não existir e os requisitos de acesso pela Data API não forem satisfeitos.
 
-O supabase/config.toml da branch inclui papelemi_engine em api.schemas. Isso é configuração versionada/local; a lista de Exposed schemas do projeto hospedado ainda precisa ser confirmada no Dashboard.
+O supabase/config.toml da branch inclui papelemi_engine em api.schemas. A migration candidata também executa ALTER ROLE authenticator SET pgrst.db_schemas = 'public, graphql_public, papelemi_engine' e NOTIFY pgrst, 'reload config'. Esses ajustes ainda não foram aplicados ao projeto hospedado; após a implantação, confirmar a exposição efetiva na Data API e os grants mínimos.
 
 Referência oficial: https://supabase.com/docs/guides/api/using-custom-schemas
 
@@ -238,3 +238,60 @@ O banco só será considerado operacionalmente integrado quando:
 - backup e rollback forem verificáveis.
 
 **Estado final desta rodada:** auditoria read-only concluída e documentada. O Supabase hospedado permanece intacto. A PR #13 continua sendo a implementação candidata, ainda sem aplicação das migrations no projeto hospedado.
+
+
+## 10. Revisão estática de RPCs SECURITY DEFINER e telemetria
+
+Foi feita uma leitura estática da migration candidata 20261126000000 e do complemento Drizzle 20261126001000. Nenhuma alteração foi executada.
+
+### 10.1 RPCs com grants que precisam de revisão
+
+O snapshot contém 66 funções SECURITY DEFINER. A maioria possui verificações de administrador, é trigger ou tem execução restrita ao service_role. A revisão encontrou funções não-trigger com execução concedida a authenticated sem uma verificação explícita de auth.uid()/JWT no corpo:
+
+- cleanup_pdp_badge_events(): apaga eventos antigos de badge; não recebe parâmetros e não verifica administrador. Deve ser restrita a service_role ou protegida por autorização explícita.
+- mark_visitor_as_lead(uuid,text): promove um visitante informado pelo identificador; não verifica administrador. O chamador encontrado é a Edge Function track-visit, que usa service_role. O grant a authenticated é desnecessário para esse caminho e deve ser revisado.
+- has_role(uuid,app_role): revela se qualquer user_id informado possui determinado papel. É usada por policies RLS, mas também tem grant direto a authenticated. Avaliar limitação de consulta ao próprio usuário/admin sem quebrar a avaliação das policies.
+- log_search, track_heartbeat, track_pageview e track_pdp_funnel_batch: funções de telemetria sem auth.uid() no corpo. Possuem validações/circuit breakers próprios, mas os chamadores, limites, consentimento e rate limit devem ser homologados.
+
+As funções de trigger foram excluídas da lista acima porque não são RPCs comuns invocáveis diretamente. A lista é uma revisão estática de privilégios, não uma exploração ou confirmação de acesso indevido no ambiente hospedado.
+
+### 10.2 Divergência funcional confirmada: funil público
+
+O arquivo src/emp-orio/lib/analytics.ts envia track_pdp_funnel_batch diretamente do navegador para /rest/v1/rpc/track_pdp_funnel_batch, usando VITE_SUPABASE_PUBLISHABLE_KEY.
+
+Sem sessão autenticada, esse request usa o papel anon. A migration candidata revoga o acesso PUBLIC/anon e concede EXECUTE somente a authenticated e service_role.
+
+Resultado esperado: o envio do funil para visitantes anônimos será negado pela Data API. Não corrigir concedendo anon sem proteção. A solução recomendada é encaminhar o batch por Edge Function server-side, com consentimento, validação de payload e rate limit por IP/sessão, ou desenhar uma RPC anon estritamente limitada e testada.
+
+A Edge Function track-visit já usa createEngineClient e SUPABASE_SERVICE_ROLE_KEY para chamar mark_visitor_as_lead, track_pageview e track_heartbeat. Ela valida a posse do visitor_id antes de executar as operações. Entretanto, o projeto Supabase hospedado PapeLemi continua sem Edge Functions implantadas.
+
+### 10.3 Privilégios padrão para objetos futuros
+
+A migration-base define:
+
+- GRANT ALL ON FUNCTIONS para authenticated;
+- GRANT ALL ON TABLES para authenticated;
+- GRANT ALL ON SEQUENCES para authenticated.
+
+No final, os privilégios padrão são revogados de anon, mas não de authenticated. Isso significa que objetos futuros criados por postgres nesse schema podem herdar privilégios amplos para authenticated.
+
+As tabelas atuais têm RLS e grants explícitos, e as funções complementares da migration Drizzle tratam seus privilégios individualmente. Ainda assim, a política de privilégios padrão é permissiva para um motor administrativo e deve ser revisada antes de Production.
+
+O teste pgTAP atual verifica a ausência de default privileges para anon, mas não verifica a ausência de privilégios padrão amplos para authenticated. Incluir teste específico e definir allowlist de grants antes da aplicação hospedada.
+
+### 10.4 Hardening já presente na candidata
+
+- claim_support_thread: revoga PUBLIC, anon e authenticated; concede somente service_role.
+- admin_search_preview_rank e preview_search_boost: verificam has_role(auth.uid(),'admin').
+- create_order_with_items: o complemento Drizzle substitui a versão SECURITY DEFINER do snapshot por SECURITY INVOKER, com EXECUTE somente para service_role.
+- consume_shipping_quote_rate_limit: SECURITY INVOKER, com EXECUTE somente para service_role.
+
+Esses pontos foram validados no replay local da PR #13. O próximo gate precisa ampliar a cobertura para todas as RPCs relevantes e para os privilégios padrão.
+
+### 10.5 Prioridade para DB-R2
+
+1. Restringir cleanup_pdp_badge_events e mark_visitor_as_lead a service_role ou autorização administrativa explícita.
+2. Resolver o caminho anônimo de track_pdp_funnel_batch sem abrir escrita direta nas tabelas de telemetria.
+3. Rever has_role e os endpoints de telemetria.
+4. Revisar ALTER DEFAULT PRIVILEGES para authenticated e adicionar assertions pgTAP.
+5. Reexecutar replay local, contratos SQL e smoke de Edge Functions antes de qualquer escrita no Supabase hospedado.
