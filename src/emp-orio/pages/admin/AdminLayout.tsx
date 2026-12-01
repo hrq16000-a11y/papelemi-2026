@@ -5,7 +5,7 @@ import { useAuth } from '@/emp-orio/hooks/useAuth';
 import { Button } from '@/emp-orio/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/emp-orio/components/ui/collapsible';
 import {
-  LayoutDashboard, Package, Tags, Calendar, LogOut, Menu, X, Home, Sparkles,
+  LayoutDashboard, Package, Tags, Calendar, LogOut, Menu, Home, Sparkles,
   ShoppingCart, Users, Settings, Search, HelpCircle, Rss, Instagram, MapPin,
   Image, MessageSquare, Tag, ArrowRightLeft, BarChart3, ShieldCheck, Bot,
   Activity, Clock, Star, BookOpen, TrendingUp, Network, Rocket, BrainCircuit,
