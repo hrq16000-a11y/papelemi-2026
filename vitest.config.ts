@@ -8,7 +8,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/test/**/*.{test,spec}.{ts,tsx}", "src/lib/product-jsonld.test.ts", "src/lib/social-preview.test.ts"], // Source Emporio tests retain their original-domain fixtures and run in the source project, not PapeLemi.
+    include: ["src/test/**/*.{test,spec}.{ts,tsx}", "src/lib/product-jsonld.test.ts", "src/lib/social-preview.test.ts", "src/lib/catalog-routes.test.tsx"], // Source Emporio tests retain their original-domain fixtures and run in the source project, not PapeLemi.
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
