@@ -1,0 +1,240 @@
+# PapeLemi — Status de execução e reconciliação do banco
+
+**Data:** 01/12/2026  
+**Repositório:** hrq16000-a11y/papelemi-2026  
+**Frente independente:** banco de dados / motor Empório  
+**Base desta documentação:** main em 74798fa131360e6ed388f538359e150a1e619578  
+**Supabase dedicado:** gpdpfoxpbferjwbppcmb (sa-east-1, PostgreSQL 17.12)
+
+> Esta frente é independente da implementação visual e do checkout em andamento na PR #13. O trabalho desta rodada foi somente leitura, comparação de fontes e documentação. Nenhuma escrita foi feita no Supabase hospedado; nenhum dado, segredo ou arquivo comercial do Empório foi importado.
+
+## 1. Estado real do Supabase PapeLemi
+
+Consulta direta e read-only ao projeto gpdpfoxpbferjwbppcmb:
+
+| Item | Estado observado |
+|---|---|
+| Projeto | ACTIVE_HEALTHY |
+| PostgreSQL | 17.12 |
+| Schemas de aplicação | somente public |
+| papelemi_engine | ainda não existe |
+| Tabelas em public | 15 |
+| RLS | habilitado nas 15 tabelas |
+| Políticas RLS | 30 |
+| Categorias | 4 |
+| Produtos | 8 |
+| Frases curadas | 10 |
+| Cupons | 0 |
+| Clientes | 0 |
+| Pedidos | 0 |
+| Itens de pedido | 0 |
+| Buckets Storage | 0 |
+| Edge Functions implantadas | 0 |
+| Migrations remotas | 10 |
+
+### 1.1 Tabelas privadas
+
+As tabelas abaixo têm RLS habilitado, nenhuma policy e privilégios concedidos somente a service_role:
+
+- customers
+- order_items
+- orders
+- shipping_providers
+- shipping_quote_cache
+- shipping_quote_rate_limits
+- stores
+
+Este é um bloqueio por padrão para dados privados do servidor. Não abrir essas tabelas a anon ou authenticated para eliminar o aviso INFO do advisor.
+
+As demais tabelas têm policies específicas para catálogo público ou administração. O projeto também apresenta o aviso WARN de proteção contra senhas vazadas desabilitada. Nenhuma configuração foi alterada nesta auditoria.
+
+### 1.2 Contrato atual de pedidos
+
+public.orders ainda utiliza snapshots JSONB para endereço e itens, com status textual e mp_payment_id legado. Não foram encontradas colunas order_code, payment_status, payment_method, paid_at ou shipping_snapshot nesse schema hospedado.
+
+A migration de Order 360 e o motor operacional importado ainda não estão aplicados no projeto hospedado.
+
+### 1.3 Extensões e Storage
+
+pg_cron, pg_net, pg_trgm e unaccent estão disponíveis no PostgreSQL, mas ainda não instaladas. O bucket product-images também não existe.
+
+A migration candidata do motor solicita essas extensões e prevê criar o bucket vazio, preservando a configuração existente caso já exista.
+
+## 2. Divergência entre histórico remoto e Git
+
+### 2.1 Histórico efetivamente aplicado no Supabase
+
+As dez versões observadas são:
+
+1. 20261125075644 — create_papelemi_order_request_tables
+2. 20261125080520 — create_papelemi_shop_schema
+3. 20261125080558 — seed_papelemi_original_catalog
+4. 20261125080624 — add_store_order_privacy_and_store_scope
+5. 20261125081940 — tighten_storefront_rls_and_role_checks
+6. 20261125082207 — restrict_order_table_to_server_role
+7. 20261125213419 — add_store_scoped_crm_and_order_items
+8. 20261125214907 — add_store_scoped_shipping_engine
+9. 20261125215858 — add_store_lookup_indexes
+10. 20261125215901 — lock_shipping_provider_credentials
+
+### 2.2 Divergência encontrada
+
+O histórico remoto contém 20261125082207, mas os trees atuais de main e das branches PR #8, #12, #13 e #15 não contêm esse arquivo.
+
+O Git contém 20261125082500_restrict_order_table_to_server_role.sql no lugar daquela versão.
+
+O conteúdo conhecido da versão 082500 revoga privilégios de anon/authenticated em public.orders, concede acesso ao service_role e remove policies antigas. Não foi possível comparar o SQL histórico remoto 082207 com o arquivo Git porque o arquivo 082207 não está versionado nos trees examinados.
+
+**Bloqueio:** reconciliar a origem e o conteúdo da versão 082207 antes de executar qualquer sincronização de migrations. Não assumir que versões diferentes são equivalentes apenas pelo nome.
+
+### 2.3 Migrations candidatas ainda ausentes do histórico remoto
+
+A branch da PR #13 contém, além das dez versões-base, as seguintes migrations ainda não aplicadas ao projeto hospedado:
+
+- 20261125220000 — operações Order 360
+- 20261125223000 — ciclo de vida do catálogo
+- 20261126000000 — criação do schema papelemi_engine
+- 20261126001000 — replay do schema operacional Empório
+- 20261126010000 — bootstrap do administrador PapeLemi
+- 20261126015000 — extensão do contrato de storefront e rate limit
+- 20261126020000 — cópia dos dados próprios PapeLemi para o motor
+
+A main consultada possui apenas seis arquivos de migration. A branch PR #13 possui 17. Não aplicar migrations cegamente nem corrigir o histórico remoto por tentativa.
+
+## 3. Reconstrução do schema Empório
+
+**Origem:** hrq16000-a11y/emporiolelecute-2026  
+**Commit-fonte fixado:** d01d843c266b5a32d03af22eeaac6eda4a7fcf0f
+
+A reconstrução versionada usa:
+
+- 199 migrations SQL Supabase;
+- 15 migrations SQL Drizzle;
+- 144 tabelas do replay Supabase;
+- 6 tabelas complementares Drizzle;
+- 150 tabelas no total;
+- 88 funções;
+- 95 triggers;
+- 246 policies RLS;
+- 309 índices explícitos;
+- 4 views convencionais e 1 materialized view.
+
+A contagem de 150 tabelas foi conferida contra o arquivo types.ts do commit-fonte. O inventário antigo que registra 155 tabelas está desatualizado e precisa ser corrigido na próxima revisão documental.
+
+O types.ts lista cinco views. A diferença em relação às quatro views convencionais da documentação é a materialized view admin_audit_timeline.
+
+O motor importado também possui 54 Edge Functions em 75 arquivos. Elas estão versionadas no projeto, mas o projeto Supabase PapeLemi consultado não possui Edge Functions implantadas.
+
+### 3.1 Limite da evidência de origem
+
+O Supabase hospedado do Empório, referência xfqffqxqiuqauefrrcxn, não está disponível nas conexões atuais. O schema foi reconstruído a partir das migrations versionadas, e não por introspecção do banco hospedado.
+
+O backup mencionado na documentação anterior não teve seus bytes liberados para inspeção/restauração.
+
+Portanto:
+- a estrutura de código e migrations foi reproduzida localmente;
+- a equivalência com o banco hospedado original ainda não foi comprovada;
+- não houve leitura ou escrita no banco do Empório;
+- nenhum dado comercial, usuário, pagamento, mídia ou segredo do Empório foi importado.
+
+## 4. Integração atual: duas camadas ainda não unificadas
+
+O banco hospedado continua com o catálogo e o checkout legado em public.
+
+A migration candidata cria papelemi_engine como cópia isolada do schema operacional Empório e prevê copiar para lá somente os dados próprios da PapeLemi.
+
+A cópia inicial não equivale a sincronização contínua: mudanças posteriores em public não são propagadas automaticamente para papelemi_engine. O contrato de leitura, escrita e atualização do catálogo precisa ter uma única fonte de verdade.
+
+O código da PR #13 já possui engineAdmin(), que utiliza service-role no servidor e seleciona papelemi_engine. Esse caminho não funcionará no Supabase hospedado enquanto o schema não existir e os requisitos de acesso pela Data API não forem satisfeitos.
+
+O supabase/config.toml da branch inclui papelemi_engine em api.schemas. Isso é configuração versionada/local; a lista de Exposed schemas do projeto hospedado ainda precisa ser confirmada no Dashboard.
+
+Referência oficial: https://supabase.com/docs/guides/api/using-custom-schemas
+
+Antes de ativar o motor, verificar exposição do schema, USAGE, grants mínimos, RLS, privilégios de RPC e acesso server-side. Não conceder acesso público para resolver falhas de PostgREST.
+
+## 5. Isolamento futuro Empório + PapeLemi
+
+O schema público atual da PapeLemi possui store_key. A cópia papelemi_engine, entretanto, é uma reprodução isolada do schema original Empório e ainda não está integralmente reconciliada com o modelo multi-tenant.
+
+A documentação de replicação já registra que cada módulo importado precisa receber store_key, RLS e consultas server-side antes de ser considerado integrado a um banco compartilhado.
+
+Consequência: o estado atual pode ser preparado como motor isolado da PapeLemi, mas ainda não autoriza mover o Empório para o mesmo projeto e afirmar isolamento completo.
+
+Antes de o Empório usar o banco dedicado PapeLemi, definir e validar uma estratégia explícita:
+- schema isolado por loja; ou
+- tabelas compartilhadas com store_key, chaves compostas, RLS e funções com escopo obrigatório.
+
+Catálogo, clientes, pedidos, pagamentos, cupons, estoque, arquivos, auditoria e credenciais devem permanecer separados. A decisão precisa cobrir tabelas, views, RPCs, triggers, Storage, Edge Functions, cron e segredos.
+
+## 6. Evidências da PR #13 — sem alteração no banco hospedado
+
+PR #13: feat(engine): replicate Emporio operational system in PapeLemi  
+Branch: feat/catalog-admin-parity-01-20261125  
+HEAD observado: a2917faf54ff2c39d2f2dc2e84dd70e152614283  
+Base: feat/papelemi-consolidated-admin-checkout-01-20261125
+
+CI 45768416997 concluído com sucesso:
+- replay local das 17 migrations candidatas;
+- 42 verificações SQL do contrato do motor;
+- 28 verificações estruturais do validador;
+- 39 testes unitários em 9 arquivos;
+- TypeScript aprovado;
+- lint sem erros e com um aviso de Fast Refresh.
+
+A etapa de reconstrução do Empório local foi marcada como skipped nesse workflow. O CI comprova o replay do conjunto candidato da PapeLemi, não o estado do banco hospedado do Empório nem a aplicação das migrations em Production.
+
+A PR #13 permanece Draft. Ela depende da cadeia PR #8 → PR #12 → PR #13. PR #15 depende da PR #13 e PR #16 depende da PR #15. PR #14 foi encerrada como superseded.
+
+Esta frente documental não altera nem substitui essas branches.
+
+## 7. Governança desta frente
+
+- Branch independente: docs/db-parity-audit-20261201.
+- Base: main 74798fa131360e6ed388f538359e150a1e619578.
+- Escopo: somente inventário, reconciliação, documentação e planejamento do banco.
+- Nenhum DDL, DML, migration, seed ou alteração de RLS executado no Supabase hospedado.
+- Nenhum merge em main, deploy, alteração de DNS, secret ou credencial.
+- Não modificar branches/PRs #8, #12, #13, #15 ou #16.
+- Respeitar AGENTS.md: não editar manualmente supabase/migrations/ ou drizzle/; o projeto orienta alterações de schema pelo fluxo Lovable gerenciado.
+- Não provisionar branch Supabase paga sem confirmação de custo.
+- Não copiar dados comerciais da Empório.
+
+## 8. Próximas micro-rodadas
+
+### DB-R2 — Reconciliar o contrato e o histórico
+1. Recuperar a origem do migration version 082207 e comparar com 082500.
+2. Confirmar o conjunto de migrations aplicado e pendente.
+3. Revisar o contrato de public.orders, Order 360 e catálogo lifecycle.
+4. Confirmar os grants, RLS e funções do motor importado.
+
+### DB-R3 — Homologar a integração isolada
+1. Reproduzir o schema completo em ambiente local isolado.
+2. Validar contagens de tabelas, funções, triggers, policies, índices e views.
+3. Executar seed sintético da PapeLemi e comparar contagens.
+4. Verificar catálogo, pedidos, itens, personalizações, frete, cupons, pagamentos e auditoria.
+5. Confirmar o Exposed schemas e os grants da Data API antes de qualquer ativação hospedada.
+
+### DB-R4 — Preparar a implantação hospedada
+Somente após backup verificável, plano de rollback, revisão final das migrations e autorização explícita:
+1. Aplicar o schema ao projeto Supabase PapeLemi.
+2. Validar objetos e dados por consultas read-only.
+3. Homologar Storage, Edge Functions, Auth, RLS e operações administrativas.
+4. Confirmar que a vitrine e o painel usam a mesma fonte de verdade.
+
+### DB-R5 — Preparar a entrada futura do Empório
+Desenhar e homologar a estratégia multi-tenant completa antes de mover o Empório para o banco dedicado. Não considerar concluído apenas porque os dois projetos usam o mesmo PostgreSQL.
+
+## 9. Critério de conclusão
+
+O banco só será considerado operacionalmente integrado quando:
+- o schema hospedado estiver presente e compatível com o contrato do código;
+- catálogo e painel tiverem fonte de verdade única;
+- pedidos, itens, clientes, cupons, frete e pagamentos estiverem persistidos no mesmo motor;
+- RLS, grants, RPCs, Auth, Storage e Edge Functions estiverem homologados;
+- a operação administrativa estiver autorizada no servidor;
+- dados da PapeLemi permanecerem isolados;
+- a paridade com o banco hospedado Empório estiver comprovada ou suas diferenças estiverem formalmente documentadas;
+- backup e rollback forem verificáveis.
+
+**Estado final desta rodada:** auditoria read-only concluída e documentada. O Supabase hospedado permanece intacto. A PR #13 continua sendo a implementação candidata, ainda sem aplicação das migrations no projeto hospedado.
