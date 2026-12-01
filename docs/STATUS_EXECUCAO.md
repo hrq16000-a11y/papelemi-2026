@@ -738,3 +738,39 @@ GitHub Actions run #198, ID `45768416997`, no commit `a2917faf54ff2c39d2f2dc2e84
 5. Após a autorização e aplicação controlada, validar Data API, grants/RLS, Auth, Storage, Edge Functions e fluxos administrativos/checkout. Conciliar a cadeia de PRs antes de qualquer merge.
 
 **Estado após esta conferência:** replay candidato local da PR #13 continua verde no run #198; reconstrução do snapshot de origem naquele workflow foi skipped; hardening DB-R2 e implantação hospedada permanecem bloqueados. Não declarar clone integral operacional.
+
+
+## 14. Verificação hosted read-only após pedido de aplicação (01/12/2026)
+
+**Origem da evidência:** conexão Supabase PapeLemi `gpdpfoxpbferjwbppcmb`, consultas exclusivamente read-only em 01/12/2026. Nenhum DDL, DML, migration, seed, alteração de API settings ou deploy foi executado.
+
+### 14.1 Estado hospedado confirmado
+- Projeto `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.000`, região `sa-east-1`.
+- Histórico remoto contém exatamente 10 migrations. A versão `20261125082207` está aplicada; a versão Git `20261125082500` continua divergente e não foi presumida equivalente.
+- `papelemi_engine` não existe. Consulta SQL read-only retornou `engine_schema_exists=false`.
+- O inventário de schemas encontrou 15 tabelas de aplicação em `public`; os counts atuais continuam: 4 categorias, 8 produtos, 10 frases curatoriais, 1 loja, 1 papel de usuário, 1 configuração de frete, 1 provedor; 0 customers, 0 coupons, 0 orders e 0 order_items.
+- Storage: 0 buckets. Edge Functions: nenhuma implantada.
+- O projeto possui 1 usuário Auth e 1 identidade, preservados. Não houve consulta nem alteração de credenciais.
+- A introspecção read-only confirmou que não há objeto `papelemi_engine` a que o frontend possa se conectar.
+
+### 14.2 Segurança e Data API
+- Security Advisor retornou 7 avisos INFO de RLS habilitado sem policy nas tabelas privadas `public.customers`, `order_items`, `orders`, `shipping_providers`, `shipping_quote_cache`, `shipping_quote_rate_limits` e `stores`. Manter bloqueio por padrão e acesso server-only; não adicionar policies genéricas para eliminar o aviso.
+- Também permanece 1 WARN de proteção de senha vazada desabilitada no Auth. Não foi alterada.
+- Performance Advisor retornou 10 índices sem uso, todos INFO; nenhum índice foi removido.
+- A configuração local versionada `supabase/config.toml` lista `papelemi_engine` em `[api].schemas`. Isso não prova que o schema está exposto na Data API hospedada. A documentação atual do Supabase exige adicionar schemas customizados em API Settings → Exposed schemas e conceder privilégios explícitos; o acesso deve continuar mínimo, com RLS e grants específicos, sem conceder acesso amplo a `anon`. Referência: https://supabase.com/docs/guides/api/using-custom-schemas
+- A migration isolada não pode ser tratada como suficiente para ativar o frontend: exposição Data API, grants, RLS e contrato de leitura precisam ser validados separadamente após o schema existir.
+
+### 14.3 Estado do Shell R1 e bloqueio cruzado
+- PR #31 continua aberta, Draft, mergeable, HEAD `5583ce115598b61dbe86eb2ad33a867d67c212b0`, base PR #13 em `a2917faf54ff2c39d2f2dc2e84dd70e152614283`.
+- O corpo atual da PR #31 registra 4 SUCCESS / 2 SKIPPED / 0 FAILURE / 0 PENDING no CI herdado. Isso não é homologação visual Playwright.
+- A mesma PR declara explicitamente “Homologação visual — pendente” e lista como evidências ainda previstas: JSON, seis PNGs, ESLint direcionado ao `AdminLayout.tsx` e os dois TypeScript checks. O CI cobre o tsconfig empilhado, mas não substitui as capturas/inspeção Playwright.
+- O usuário informou nesta conversa que a homologação R1 foi concluída; entretanto, essa conclusão ainda não está refletida na PR #31 nem acompanhada das evidências esperadas. Até sincronizar a prova, manter a regra anterior: Shell congelado e Rodada 2 bloqueada.
+- PR #13 permanece Draft e aberta, HEAD `a2917faf54ff2c39d2f2dc2e84dd70e152614283`; não integrada à main.
+
+### 14.4 Gate de aplicação e decisão
+- A cadeia candidata contém migrations de criação do schema, replay operacional, bootstrap do admin, extensão do contrato e seed idempotente de dados PapeLemi. A migration de seed copia apenas registros com `store_key='papelemi'`; preserva as linhas originais em `public` e não importa dados comerciais do Empório.
+- Antes do apply ainda faltam: (a) evidência Playwright R1 sincronizada; (b) hardening DB-R2 dos seis gaps já documentados na seção 12.7; (c) reconciliação da divergência 08207/082500; (d) backup/restauração verificável; (e) revisão final do plano de privilégios e exposição Data API.
+- O gate literal `APLICAR-ENGINE-PAPELEMI` não foi fornecido nesta conversa. A instrução “execute o plano” não substitui esse gate explícito, já estabelecido para qualquer escrita hospedada.
+- Portanto, a aplicação foi **bloqueada preventivamente**. Nenhuma migration foi aplicada; nenhum dado, usuário, policy, schema, bucket, função, segredo ou configuração hospedada foi modificado.
+
+**Próximo passo permitido:** anexar e registrar as evidências Playwright R1; depois concluir o hardening pelo fluxo gerenciado Lovable, revalidar o replay e fechar a reconciliação de histórico. Somente após backup e gate literal será possível executar o apply controlado e validar a Data API.
