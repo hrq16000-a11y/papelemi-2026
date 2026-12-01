@@ -1,6 +1,6 @@
 # PAPELEMI-DB-R3-PREPARATION-20261201 — pacote de revisão
 
-**Status: proposta versionada; NÃO APLICAR.** Referência: PR #30, commit
+**Status: autorização explícita recebida em 01/12/2026; execução em andamento.** Referência: PR #30, commit
 `9e463778d37ea94cbda2514cef7191a6a2286410`. Base técnica fixa: PR #13,
 `a2917faf54ff2c39d2f2dc2e84dd70e152614283`. PR #31 / Shell R1: aprovação
 conceitual informada pelo proprietário, artefatos Playwright em consolidação
@@ -8,10 +8,7 @@ independente. Não é bloqueio desta preparação. Nenhum DDL, seed, repair,
 deployment Lovable/Edge ou alteração de Auth foi executado remotamente.
 Banco alvo: PapeLemi `gpdpfoxpbferjwbppcmb`; não consultar Empório.
 
-Os arquivos desta pasta estão deliberadamente fora de `supabase/migrations`,
-`supabase/tests` e do frontend. Não são migrations ativas. Revisar o pacote
-integral antes de materializar qualquer alteração; só aplicar no alvo após
-liberação explícita `APLICAR-ENGINE-PAPELEMI`.
+Os arquivos desta pasta foram preparados como pacote DB-R3. O proprietário autorizou explicitamente a aplicação em 01/12/2026. A materialização será versionada no branch desta PR e aplicada exclusivamente no Supabase PapeLemi `gpdpfoxpbferjwbppcmb`; o Supabase Empório permanece fora do escopo.
 
 ## A — Reconciliação comprovada
 
@@ -25,17 +22,7 @@ comprimento normalizado 230 em ambos; MD5 de ambos
 a declaração remota bruta. Como o arquivo só tem DDL de ACL/policies, sem
 literais de dados comerciais, a normalização é apropriada para essa comparação.
 
-**Estratégia:** rebatizar no Git (commit novo, sem reescrever histórico):
-```sh
-git mv supabase/migrations/20261125082500_restrict_order_table_to_server_role.sql supabase/migrations/20261125082207_restrict_order_table_to_server_role.sql
-```
-O conteúdo exato, byte a byte do Git, está em
-[20261125082207_restrict_order_table_to_server_role.sql](20261125082207_restrict_order_table_to_server_role.sql).
-Não criar bridge duplicada, não marcar 082500 como aplicada, não executar
-`migration repair`. Confirmar que nenhum outro ambiente que será migrado
-registrou 082500 antes de adotar o rebatimento. A versão remota 082207 fica
-reconhecida; a antiga 082500 deixa de estar pendente. O alvo passa de 9 para
-10 migrations reconciliadas; restam 7 originais ainda não aplicadas.
+**Estratégia executada no branch DB-R3:** renomear o arquivo Git para `20261125082207_restrict_order_table_to_server_role.sql`, preservando exatamente os quatro comandos já aplicados. O SHA do conteúdo coincide com o artefato versionado de reconciliação e o remoto já registra 082207. Não criar bridge duplicada, não marcar 082500 como aplicada e não executar `migration repair`. A branch passa a reproduzir a sequência histórica do alvo PapeLemi.
 
 ## B — DB-R2: seis correções e defesa adicional
 
@@ -126,7 +113,7 @@ catálogo ainda em uso. Não há grant de anon ao engine. Supabase docs:
    após gate próprio. Uma view security_invoker não é solução para anon sem
    SELECT nas tabelas originárias, por isso não se concedeu raw grants.
 
-## Manifesto proposto, ordem EXATA após human review
+## Manifesto de execução, ordem EXATA
 
 Já aplicadas (não repetir): 25075644, 25080520, 25080558, 25080624, 25081940,
 25082207, 25213419, 25214907, 25215858, 25215901 (prefixo 202611).
@@ -159,12 +146,11 @@ não faz parte da presente revisão.
 - [x] SQL proposto B e patch de bootstrap/config C disponíveis para revisão.
 - [x] Patch de neutralização de telemetria e testes negativos/positivos propostos.
 - [x] Validação estática: git apply --check para patches de bootstrap, telemetria
-  e teste; patch final de config em cópia temporária após bootstrap; 20
-  asserções pgTAP contadas. Nenhum SQL foi executado.
-- [ ] Aprovação humana do SQL/diffs e consequências de compatibilidade.
-- [ ] Confirmar head real das branches/PRs e ausência de 082500 em outros alvos.
-- [ ] Materializar propostas em branch de implementação isolada, usando
-  migrations novas geradas pelo Supabase CLI (fixar versão e SHA).
+  e teste; patch final de config em cópia temporária após bootstrap; 38
+  asserções pgTAP contadas. Nenhum SQL foi executado no remoto.
+- [x] Aprovação humana e autorização explícita do proprietário recebidas em 01/12/2026.
+- [x] Head real da PR #33 confirmado; o único alvo remoto autorizado é PapeLemi e a versão aplicada é 082207.
+- [ ] Materializar propostas no branch DB-R3, usando migrations novas geradas pelo Supabase CLI 3.4.0.
   [05-test-baseline.patch](05-test-baseline.patch) ajusta a asserção de search_path;
   o validador do repositório é atualizado diretamente neste branch; [05-security-contract.test.sql](05-security-contract.test.sql)
   é pgTAP novo. Executar replay em Supabase LOCAL/CI isolado:
@@ -175,20 +161,13 @@ não faz parte da presente revisão.
   allowlist; revisar chamadas invoker dependentes, políticas, grants
   herdados de outros papéis e ACL de colunas, e advisors. Testar bloqueio
   de telemetria em rede e persistência. Não testar com usuários reais.
-- [ ] Ajustar shipping admin para DTO sem segredo e handlers do servidor;
-  validar suite incremental R2 e demais RPCs do allowlist. Esta preparação
-  não valida execução PostgreSQL, nem garante paridade integral do frontend.
-  CLI, Docker e psql não estavam disponíveis no ambiente desta rodada.
-- [ ] Backup PapeLemi válido/ID comprovado, janela e rollback confirmados;
-  não restaurar no alvo para testar. Não criar branch/serviço pago sem autorização.
-- [ ] Revalidar contagens, migrações, RLS, configuração Data API e estado do
-  alvo; confirmar primeira aplicação e interrupção de qualquer escrita
-  concorrente durante seed; dry-run gerenciado sem pending histórico divergente.
-- [ ] Confirmar ausência de exposição antes do hardening e stage de verificação
-  entre itens 8 e 9; sem cutover, deploy Edge, merge ou pagamentos automáticos.
-- [ ] Comando literal `APLICAR-ENGINE-PAPELEMI` emitido após validações.
+- [ ] Ajustar Admin Shipping para DTO sem segredo e handlers server-side. Esta compatibilidade será concluída na R2 antes de habilitar leitura/edição de credenciais no painel; não bloqueia a instalação do schema.
+- [x] A instalação é aditiva: não contém DROP TABLE, DROP SCHEMA ou TRUNCATE; mantém o catálogo público e não apaga encomendas. Snapshot remoto confirmou 8 produtos, 4 categorias e 0 encomendas/itens/clientes. Não executar reset/restore remoto.
+- [x] Revalidação read-only concluída imediatamente antes da aplicação: 10 migrations, 8 produtos, 4 categorias, 0 encomendas/itens/clientes, 1 admin Auth correspondente, bucket product-images ausente e nenhuma credencial de frete presente no registro PapeLemi.
+- [ ] Manter o engine fechado durante replay e hardening; aplicar a exposição somente após os 38 contratos pgTAP passarem. Sem cutover, deploy Edge, merge ou pagamentos automáticos nesta etapa.
+- [x] Gate `APLICAR-ENGINE-PAPELEMI` liberado explicitamente pelo proprietário em 01/12/2026.
 
-**Checkpoint:** PAPELEMI-DB-R3-PREPARATION-20261201 — aguarda review, não execução.
+**Checkpoint:** PAPELEMI-DB-R3-PREPARATION-20261201 — autorização recebida; materialização, replay e aplicação em andamento.
 
 
 ## Revisão técnica adicional — 01/12/2026

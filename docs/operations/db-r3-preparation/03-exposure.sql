@@ -6,7 +6,7 @@ SET LOCAL row_security = on;
 DO $gate$
 BEGIN
   IF has_schema_privilege('anon', 'papelemi_engine', 'USAGE')
-     OR has_schema_privilege('authenticated', 'papelemi_engine', 'USAGE')
+     OR NOT has_schema_privilege('authenticated', 'papelemi_engine', 'USAGE')
      OR EXISTS (
        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
        WHERE n.nspname='papelemi_engine' AND c.relkind IN ('r','p','v','m','f')
