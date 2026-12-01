@@ -137,21 +137,44 @@ Portanto:
 - não houve leitura ou escrita no banco do Empório;
 - nenhum dado comercial, usuário, pagamento, mídia ou segredo do Empório foi importado.
 
-## 4. Integração atual: duas camadas ainda não unificadas
+## 4. Integração atual: motor Empório e extensão PapeLemi
 
-O banco hospedado continua com o catálogo e o checkout legado em public.
+O banco hospedado continua com o schema public. A migration candidata cria papelemi_engine como cópia isolada do schema operacional Empório e copia para lá os dados próprios da PapeLemi.
 
-A migration candidata cria papelemi_engine como cópia isolada do schema operacional Empório e prevê copiar para lá somente os dados próprios da PapeLemi.
+A cópia inicial não equivale a sincronização contínua: não há trigger/outbox que mantenha public e papelemi_engine sincronizados após o seed. Portanto, public não deve continuar sendo fonte de verdade para os módulos que já foram cortados para o engine.
 
-A cópia inicial não equivale a sincronização contínua: mudanças posteriores em public não são propagadas automaticamente para papelemi_engine. O contrato de leitura, escrita e atualização do catálogo precisa ter uma única fonte de verdade.
+### 4.1 Caminho principal ativo
 
-O código da PR #13 já possui engineAdmin(), que utiliza service-role no servidor e seleciona papelemi_engine. Esse caminho não funcionará no Supabase hospedado enquanto o schema não existir e os requisitos de acesso pela Data API não forem satisfeitos.
+A rota src/routes/admin.tsx carrega EmporioAdminApp. O cliente src/emp-orio/integrations/supabase/client.ts intercepta .from() e .rpc() e direciona essas operações para papelemi_engine.
 
-O supabase/config.toml da branch inclui papelemi_engine em api.schemas. A migration candidata também executa ALTER ROLE authenticator SET pgrst.db_schemas = 'public, graphql_public, papelemi_engine' e NOTIFY pgrst, 'reload config'. Esses ajustes ainda não foram aplicados ao projeto hospedado; após a implantação, confirmar a exposição efetiva na Data API e os grants mínimos.
+As páginas administrativas principais usam esse proxy:
+- AdminProducts / useProducts;
+- AdminOrders;
+- AdminCustomers;
+- AdminCoupons / useCoupons;
+- AdminShipping / useShippingAdmin.
 
-Referência oficial: https://supabase.com/docs/guides/api/using-custom-schemas
+O storefront getCatalogFromDatabase/getPublishedProductFromDatabase, a cotação buildOrderQuote, a validação de cupom, createOrder, getOrderStatus e shippingQuote também consultam papelemi_engine.
 
-Antes de ativar o motor, verificar exposição do schema, USAGE, grants mínimos, RLS, privilégios de RPC e acesso server-side. Não conceder acesso público para resolver falhas de PostgREST.
+**Resultado:** o caminho principal do clone Empório já está desenhado para usar uma única fonte operacional, o engine. O bloqueio atual é que esse schema ainda não existe no Supabase hospedado.
+
+### 4.2 Extensões PapeLemi e endpoints legados
+
+O schema public permanece necessário para dados próprios da PapeLemi, como curated_phrases, que não faz parte do snapshot Empório. getCuratedPhrases/listAdminPhrases ainda consultam public. Isso pode permanecer como extensão específica, desde que documentado.
+
+Também permanecem em src/lib/shop.functions.ts endpoints legados que consultam public para produtos, categorias, pedidos, clientes, cupons e configurações de frete. Componentes como src/components/admin/EmporioOrdersPanel.tsx e ShippingAdminPanel.tsx chamam parte desses endpoints.
+
+Esses componentes não fazem parte da rota principal /admin, que carrega o EmporioAdminApp. Ainda assim, antes de declarar a migração concluída, confirmar que nenhum fluxo ativo, rota secundária ou fallback usa os endpoints legados. Se forem utilizados após o corte, poderão gravar em public enquanto o storefront/checkout lê papelemi_engine.
+
+### 4.3 Cutover e seed
+
+A migration 20261126020000 copia dados existentes de public para papelemi_engine com operações de seed. Não cria sincronização bidirecional ou contínua.
+
+Após o cutover:
+- os módulos operacionais ativos devem gravar e ler papelemi_engine;
+- dados PapeLemi-only, como curated_phrases, podem permanecer em public por decisão explícita;
+- endpoints legados que gravam em public devem ser removidos, adaptados ao engine ou formalmente mantidos fora do fluxo principal;
+- não manter duas fontes de verdade para preço, estoque, cupons, frete, pedidos ou clientes.
 
 ## 5. Isolamento futuro Empório + PapeLemi
 
