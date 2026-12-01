@@ -35,7 +35,7 @@
  export interface FunnelPayload {
    source?: string;
    product_slug?: string;
-@@ -175,83 +149,6 @@
+@@ -175,83 +149,9 @@
    personalized?: boolean;
    [k: string]: any;
  }
@@ -486,7 +486,7 @@
          onClick={interactive ? handleClick : undefined}
 --- a/supabase/functions/track-visit/index.ts
 +++ b/supabase/functions/track-visit/index.ts
-@@ -1,262 +1,2 @@
+@@ -1,262 +1,9 @@
 -// Optional browser analytics; every mutation requires the browser capability.
 -import { createEngineClient as createClient} from "../_shared/createEngineClient.ts";
 -import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
