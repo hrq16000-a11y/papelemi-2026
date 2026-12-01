@@ -345,3 +345,100 @@ Esses pontos foram validados no replay local da PR #13. O próximo gate precisa 
 3. Rever has_role e os endpoints de telemetria.
 4. Revisar ALTER DEFAULT PRIVILEGES para authenticated e adicionar assertions pgTAP.
 5. Reexecutar replay local, contratos SQL e smoke de Edge Functions antes de qualquer escrita no Supabase hospedado.
+
+
+## 11. Reconciliação aditiva do drift 082207 × 082500
+
+**Código:** PAPELEMI-DB-R2-ORDERS-DRIFT-20261201  
+**Escopo:** somente normalização dos privilégios de public.orders e public.order_items.  
+**Migration proposta:** 20261201120000_reconcile_orders_service_role_only.sql  
+**Estado desta etapa:** diagnóstico read-only concluído; migration gerenciada pelo Lovable pendente.
+
+### 11.1 Evidência do histórico
+
+Consulta atual ao histórico remoto Supabase retorna a versão:
+
+- 20261125082207 — restrict_order_table_to_server_role
+
+O arquivo 20261125082207_restrict_order_table_to_server_role.sql não existe na main nem possui histórico de commits encontrado no GitHub para esse caminho. O histórico de migrations do Supabase armazena versão e nome, não o SQL original; portanto, o conteúdo exato do SQL remoto 082207 não foi recuperado.
+
+A main contém 20261125082500_restrict_order_table_to_server_role.sql. Seu histórico Git aponta para o commit 1193ce22ad1a1b2765fc2d8a95163db35b4487f0, de 25/11/2026 08:23:38Z. O arquivo:
+- revoga privilégios de anon e authenticated em public.orders;
+- concede SELECT, INSERT, UPDATE e DELETE a service_role;
+- remove duas policies conhecidas: "Admins veem pedidos" e "Admins atualizam pedidos";
+- não trata public.order_items;
+- não concede explicitamente TRUNCATE, REFERENCES e TRIGGER.
+
+Não reescrever, renomear ou apagar nenhum dos dois registros históricos. Não criar uma migration retroativa com o mesmo timestamp.
+
+### 11.2 Estado real do banco hospedado — consulta read-only
+
+Projeto: gpdpfoxpbferjwbppcmb.
+
+Resultado para public.orders e public.order_items:
+
+| Verificação | orders | order_items |
+|---|---|---|
+| Tabela existe | Sim | Sim |
+| Proprietário | postgres | postgres |
+| RLS habilitado | Sim | Sim |
+| FORCE ROW LEVEL SECURITY | Não | Não |
+| Policies RLS | Nenhuma | Nenhuma |
+| ACL grantees | postgres, service_role | postgres, service_role |
+| anon tem privilégios | Não | Não |
+| authenticated tem privilégios | Não | Não |
+| service_role tem privilégios | Sim | Sim |
+
+A introspecção de information_schema.role_table_grants encontrou para service_role as sete permissões de tabela: SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES e TRIGGER. Nenhuma permissão de tabela foi encontrada para anon ou authenticated.
+
+has_table_privilege confirmou:
+- anon: sem SELECT/INSERT em orders e sem SELECT em order_items;
+- authenticated: sem SELECT/INSERT em orders e sem SELECT em order_items;
+- service_role: SELECT/INSERT em orders e SELECT em order_items permitidos.
+
+Não existem sequences pertencentes às colunas de orders/order_items; as chaves usam UUID com gen_random_uuid(). Não há grant de sequence a acrescentar nesta normalização.
+
+**Conclusão:** o estado remoto atual já satisfaz o objetivo de acesso restrito às roles de API anon/authenticated, tanto em orders como em order_items. A nova migration é uma normalização aditiva e idempotente para codificar esse contrato explicitamente, não uma correção de uma exposição atualmente detectada.
+
+### 11.3 Contrato exigido para a nova migration
+
+A migration deve ser gerada pelo fluxo gerenciado de schema do Lovable, conforme AGENTS.md. Não criar ou editar manualmente arquivos em supabase/migrations/ ou drizzle/.
+
+Nome proposto: 20261201120000_reconcile_orders_service_role_only.
+
+Estado final obrigatório:
+1. Confirmar explicitamente que public.orders e public.order_items existem; se alguma faltar, falhar com mensagem clara.
+2. Revogar ALL de PUBLIC, anon e authenticated nas duas tabelas. Incluir PUBLIC é necessário para impedir privilégios herdados por anon/authenticated.
+3. Conceder ALL PRIVILEGES a service_role nas duas tabelas.
+4. Garantir ENABLE ROW LEVEL SECURITY nas duas tabelas. Não usar FORCE ROW LEVEL SECURITY nesta tarefa.
+5. Remover dinamicamente somente policies de orders/order_items destinadas a PUBLIC, anon ou authenticated, usando pg_policies e identificadores escapados com format('%I'). Não inventar nomes e não remover policies destinadas exclusivamente a service_role.
+6. Ser idempotente e não alterar registros, constraints, dados, owners, colunas ou outras tabelas.
+7. Não usar DROP TABLE, TRUNCATE, DELETE, UPDATE ou INSERT.
+8. Acrescentar assertions/testes que confirmem: anon=false, authenticated=false, service_role=true para os privilégios relevantes; RLS habilitado; nenhuma policy para PUBLIC/anon/authenticated.
+9. Manter o proprietário postgres e os privilégios administrativos inerentes ao owner. O contrato "somente service_role" refere-se às roles de API da aplicação, não à remoção do proprietário ou superuser.
+
+A migração não deve assumir que o SQL 082207 e o 082500 são idênticos. O estado final será garantido novamente, sem inferir o conteúdo histórico ausente.
+
+### 11.4 Limites de execução e segurança
+
+- Nenhuma escrita foi executada no Supabase hospedado nesta etapa.
+- Nenhuma migration foi aplicada.
+- Nenhum arquivo em supabase/migrations/ ou drizzle/ foi editado manualmente.
+- Nenhuma branch, PR ou histórico publicado foi reescrito.
+- Nenhuma policy foi removida no banco hospedado.
+- A conexão de automação Lovable não respondeu nesta sessão; não foi possível solicitar ao agente a geração gerenciada da migration.
+- O projeto Lovable identificado no histórico do usuário é 823eb0e0-f279-48fa-bea8-45a106062765; a tentativa de leitura do projeto e de envio da tarefa falhou antes de qualquer edição.
+
+### 11.5 Próxima ação — Lovable gerenciado
+
+Enviar ao projeto Lovable identificado a tarefa unitária descrita em 11.3. O Lovable deve:
+- ler AGENTS.md;
+- verificar o schema local e as migrations existentes;
+- gerar a nova migration por seu fluxo gerenciado;
+- apresentar diff e commit;
+- não aplicar a migration no Supabase hospedado;
+- não fazer merge, deploy ou publicação.
+
+Após a geração, revisar o diff e validar a migration em ambiente local isolado. Somente então decidir sobre a aplicação no Supabase hospedado.
+
+**Estado final desta reconciliação:** drift histórico documentado; estado de segurança atual do banco confirmado como correto; normalização aditiva especificada; geração da migration permanece pendente do fluxo gerenciado Lovable.
