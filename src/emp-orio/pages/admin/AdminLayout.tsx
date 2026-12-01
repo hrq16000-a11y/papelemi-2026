@@ -6,6 +6,7 @@ import { Button } from '@/emp-orio/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/emp-orio/components/ui/collapsible';
 import {
   LayoutDashboard, Package, Tags, Calendar, LogOut, Menu, Home, Sparkles,
+  CreditCard, Archive, LayoutGrid, Globe, Gauge,
   ShoppingCart, Users, Settings, Search, HelpCircle, Rss, Instagram, MapPin,
   Image, MessageSquare, Tag, ArrowRightLeft, BarChart3, ShieldCheck, Bot,
   Activity, Clock, Star, BookOpen, TrendingUp, Network, Rocket, BrainCircuit,
@@ -38,8 +39,9 @@ import {
 } from '@/emp-orio/components/ui/sheet';
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  LayoutDashboard, Package, Tags, Calendar, Home, Sparkles, ShoppingCart, Users,
-  Settings, Search, HelpCircle, Rss, Instagram, MapPin, Image, MessageSquare,
+  LayoutDashboard, Package, Tags, Calendar, Home, Sparkles, CreditCard, Archive,
+  LayoutGrid, Globe, Gauge, ShoppingCart, Users, Settings, Search, HelpCircle,
+  Rss, Instagram, MapPin, Image, MessageSquare,
   Tag, ArrowRightLeft, BarChart3, ShieldCheck, Bot, Activity, Clock, Star,
   BookOpen, TrendingUp, Network, Rocket, BrainCircuit, Brain, Landmark, Cpu,
   Orbit, Eye, Compass, Crown, Infinity: InfinityIcon, Hexagon, Layers3,
@@ -98,8 +100,8 @@ function NavGroupSection({ group, pathname, onItemClick, forceOpen }: { group: N
   const [open, setOpen] = useState<boolean>(group.defaultOpen || containsActive);
 
   useEffect(() => {
-    if (forceOpen) setOpen(true);
-  }, [forceOpen]);
+    if (forceOpen || containsActive) setOpen(true);
+  }, [forceOpen, containsActive, pathname]);
 
   if (!group.collapsible) {
     return (

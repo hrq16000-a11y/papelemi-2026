@@ -302,3 +302,38 @@ Foram identificados pontos de experiência a corrigir:
 O primeiro preview automático do HEAD documental `9f40e882918e7150875a37f353428da8c6c6d3e6` falhou no build por um erro sintático no predicado de rota de `AdminLayout.tsx`: uma template string escapada foi gravada com barras invertidas literais, gerando `Invalid Unicode escape sequence` na linha 52. **Não foi falha por limite de implantações.**
 
 A expressão foi corrigida para concatenação simples de strings, sem alterar a regra de navegação. A correção e esta atualização documental foram agrupadas em um único commit para evitar disparos redundantes. Aguardar o status do preview automático desse novo HEAD; não solicitar retry manual nem criar outro deployment. TypeScript, lint e inspeção visual 390px/768px/1440px continuam pendentes até evidência.
+
+### Auditoria final do shell — cobertura de navegação (2026-12-01)
+
+Na revisão final do `AdminLayout.tsx` contra os 51 nomes de ícones declarados em `EXECUTIVE_NAV`, foram identificados cinco ícones sem mapeamento no shell: `CreditCard`, `Archive`, `LayoutGrid`, `Globe`, `Gauge`. Eles estavam caindo silenciosamente no ícone genérico `Sparkles`. O mapa foi completado com os ícones Lucide correspondentes.
+
+Também foi corrigida a atualização dos grupos colapsáveis: quando a rota muda para um item de outro grupo ou para outro item do mesmo grupo, o grupo que contém a rota ativa agora é expandido automaticamente. A ação manual de recolher o grupo continua disponível enquanto a rota não muda.
+
+#### Matriz de responsividade — verificação estrutural do código
+
+| Viewport | Comportamento previsto no código | Estado de inspeção visual |
+|---|---|---|
+| 390px | Header mobile + drawer Radix de 256px, limitado à largura disponível; conteúdo sem largura mínima forçada | Pendente de navegador autenticado |
+| 768px | Header mobile + drawer; sidebar desktop ainda oculta abaixo do breakpoint `lg` | Pendente de navegador autenticado |
+| 1440px | Sidebar fixa de 256px; conteúdo deslocado por `lg:ml-64`; scroll próprio do conteúdo | Pendente de navegador autenticado |
+
+Esta matriz confirma a estrutura declarada nas classes Tailwind, não substitui captura/inspeção real nem certifica ausência de overflow em módulos filhos.
+
+#### Navegação e pendências de backend
+
+O shell contém rotas de comércio, conteúdo, SEO, analytics, configurações e módulos experimentais. O shell não faz consultas diretas ao banco e não foi possível atribuir com segurança uma dependência de tabela/coluna a cada rota sem abrir a lógica interna de cada módulo — trabalho explicitamente reservado à Rodada 2.
+
+A matriz de integração vigente nesta branch registra:
+- Produtos/categorias/estoque/clientes/pedidos/personalizações/fretes: copiados e parcialmente adaptados/conectados, ainda sem homologação operacional.
+- Pagamentos e relatórios/SEO/analytics: conexão não comprovada.
+- Automações/Edge Functions: código transferido, mas nenhuma Edge Function implantada.
+- Schema hospedado `papelemi_engine`: a documentação da integração registra que as migrations candidatas ainda não foram aplicadas ao Supabase hospedado.
+
+**Decisão da Rodada 1:** não esconder, desativar nem substituir rotas por mocks; nenhum fallback comercial foi inventado. A Rodada 2 deverá mapear cada módulo para tabelas/colunas/RPCs existentes e, quando necessário, inserir empty state/skeleton informativo sem simular dados.
+
+#### Resultado de escopo
+
+- Arquivos de runtime alterados continuam restritos a `src/emp-orio/pages/admin/AdminLayout.tsx`.
+- Arquivo adicional é apenas esta documentação operacional.
+- Nenhum backend, contrato, módulo de negócio ou configuração de ambiente foi alterado.
+- Inspeção visual autenticada continua pendente; não declarar a Rodada 1 100% homologada até essa etapa.
