@@ -1,6 +1,6 @@
 -- Local pgTAP only. Never run in hosted PapeLemi.
 BEGIN;
-SELECT plan(37);
+SELECT plan(38);
 
 SELECT ok(NOT has_schema_privilege('anon','papelemi_engine','USAGE'), 'anon cannot resolve engine objects');
 SELECT ok(has_schema_privilege('authenticated','papelemi_engine','USAGE'), 'authenticated can access the final engine API');
@@ -21,6 +21,7 @@ SELECT ok(NOT EXISTS (
 ), 'anon has no engine sequence privileges');
 SELECT ok(NOT has_schema_privilege('anon','papelemi_private','USAGE'), 'private helper schema is not exposed to anon');
 SELECT ok(has_schema_privilege('authenticated','papelemi_private','USAGE'), 'invoker role wrapper can reach the private helper');
+SELECT ok(has_function_privilege('authenticated','papelemi_engine.has_role(uuid,papelemi_engine.app_role)','EXECUTE'), 'Storage RLS can invoke the role helper');
 SELECT ok(NOT (SELECT prosecdef FROM pg_proc WHERE oid=to_regprocedure('papelemi_engine.has_role(uuid,papelemi_engine.app_role)')), 'exposed has_role wrapper is SECURITY INVOKER');
 SELECT ok((SELECT prosecdef FROM pg_proc WHERE oid=to_regprocedure('papelemi_private.has_role(uuid,papelemi_engine.app_role)'))
   AND coalesce(array_to_string((SELECT proconfig FROM pg_proc WHERE oid=to_regprocedure('papelemi_private.has_role(uuid,papelemi_engine.app_role)')),','),'')

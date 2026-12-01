@@ -4,7 +4,7 @@
  
  
  ALTER SCHEMA "papelemi_engine" OWNER TO "pg_database_owner";
-+REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon, authenticated;
++REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon;
  
  
  COMMENT ON SCHEMA "papelemi_engine" IS 'standard public schema';
@@ -24,21 +24,11 @@
 -GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
 -ALTER ROLE authenticator SET pgrst.db_schemas = 'public, graphql_public, papelemi_engine';
 -NOTIFY pgrst, 'reload config';
-+-- Closed bootstrap: no browser access or PostgREST exposure until final gate.
-+GRANT USAGE ON SCHEMA papelemi_engine TO service_role;
++-- Closed Data API bootstrap: authenticated keeps schema USAGE only for internal RLS/Storage.
++GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
  
  -- Reuse only the existing PapeLemi owner's Auth identity and admin assignment.
  -- No new Auth user or Emporio user is created or imported.
-@@ -12217,7 +12215,8 @@
- -- The storefront continues to use the existing public schema until its data is
- -- migrated and its catalog/checkout are cut over to this engine.
- REVOKE ALL PRIVILEGES ON SCHEMA papelemi_engine FROM PUBLIC, anon;
--GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
-+REVOKE ALL ON SCHEMA papelemi_engine FROM authenticated;
-+GRANT USAGE ON SCHEMA papelemi_engine TO service_role;
- REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA papelemi_engine FROM PUBLIC, anon;
- REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA papelemi_engine FROM PUBLIC, anon;
- REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon;
 --- a/supabase/config.toml
 +++ b/supabase/config.toml
 @@ -2,7 +2,7 @@

@@ -53,30 +53,32 @@ para migration de hardening gerada com CLI na etapa de materialização, após
 | 5 | Não criar proxy público de batch. Patch desativa Edge track-visit e seus chamadores, funnel, badge e hit de slug. Zero acesso de escrita via anon; revoga escrita de tabelas diagnósticas também para authenticated. |
 | 6 | Revoga defaults de postgres nos schemas engine/public e defaults globais necessários (PUBLIC EXECUTE é global por padrão). Sem grant automático para novos objetos. Remove grants existentes de anon, PUBLIC, privilégios perigosos (TRUNCATE, TRIGGER, REFERENCES, MAINTAIN) de authenticated. |
 
-Adicionalmente: nega por padrão EXECUTE de rotinas a authenticated e reabre
-as assinaturas administrativas com verificações internas de papel e helpers
-invoker necessários. As três funções que davam acesso a editor passam a
-exigir admin nesta fase. Desabilita request_admin_access e validação direta
-de cupom: o proprietário já existe; checkout oficial é server-side.
-Materialized view e credenciais de shipping/worker/internal ficam no backend.
-A RLS RESTRICTIVE de admin é adicionada a todas as tabelas: mantém as 246
-políticas fonte e ANDa o predicado obrigatório, em vez de OR com permissivas
-"Anyone". Views normais são invoker, somente SELECT, materialized view
-somente servidor. Não copiar dados comerciais ou secrets da Empório.
-Ativos/segredos originais da PapeLemi não são exibidos.
+Adicionalmente: revoga EXECUTE de browser por padrão e reabre somente RPCs
+revisadas, com verificações internas de papel. Preserva as permissões originais
+de admin/editor em catálogo, versões e processamento de imagens. Mantém
+request_admin_access como solicitação própria, com rate limit; validação de
+cupom permanece server-side. Materialized view e credenciais de
+shipping/worker/internal ficam no backend.
 
-**Limites de compatibilidade (devem ser homologados antes de liberar):
-** Admin Shipping (hook herdado usa SELECT * de shipping_providers) precisa
-usar handler server-side com resposta sem credenciais, e edições server-side.
-Acesso de editor, cliente logado não-admin, solicitação pública de admin,
-histórico anônimo e RPC de cupom no cliente ficam suspensos, não convertidos
-automaticamente em permissões abertas. Admin catalog, users, orders, reports,
-RLS, storage e busca devem ser exercitados com identidade sintética local.
-Frontend R1 não será editado nesta rodada; o patch de telemetria é apenas
-proposta. Não alterar analytics de terceiros fora da ingestão do engine
-neste pacote; a telemetria opcional GA/FB geral é um fluxo independente
-sujeito a consentimento e revisão de privacidade. Não implantar outras
-Edge Functions copiadas sem seu próprio gate de revisão; o alvo tinha zero.
+As 246 políticas RLS originais são preservadas, sem uma política RESTRICTIVE
+global que bloqueie clientes legítimos. Preferências, perfil, wishlist e suporte
+continuam limitados ao próprio usuário; catálogo publicado continua legível
+conforme suas políticas. Views normais são invoker, somente SELECT; materialized
+view somente servidor. Não copiar dados comerciais ou secrets da Empório.
+
+**Limites de compatibilidade (devem ser homologados antes de liberar):**
+Admin Shipping (hook herdado usa SELECT * de shipping_providers) não poderá
+consultar credenciais diretamente; precisa de handler server-side com DTO sem
+segredos e edições server-side. Este é o bloqueio funcional conhecido.
+Acesso de editor, cliente autenticado, solicitação própria de admin, suporte,
+preferências e catálogo publicado permanecem preservados por suas políticas.
+Histórico anônimo e ingestão de telemetria do engine ficam suspensos. RPC de
+cupom permanece server-side. Admin catalog, users, orders, reports, RLS,
+storage e busca devem ser exercitados com identidades sintéticas locais.
+Frontend R1 não será alterado nesta rodada; o patch de telemetria é proposta.
+Não alterar analytics de terceiros fora da ingestão do engine; eventos GA/Meta
+continuam sujeitos a consentimento. Não implantar outras Edge Functions copiadas
+sem seu próprio gate de revisão; o alvo tinha zero.
 
 **public legado:** ACL hospedada verificada:
 `pg_database_owner=UC, PUBLIC=U, postgres=U, anon=U, authenticated=U, service_role=U`.
@@ -91,20 +93,23 @@ catálogo ainda em uso. Não há grant de anon ao engine. Supabase docs:
 
 ## C — Exposição em duas fases
 
-1. [01-bootstrap-closed.patch](01-bootstrap-closed.patch) remove todas as
-   concessões de USAGE a authenticated do snapshot base e o ALTER ROLE/NOTIFY
-   prematuro. Config local temporária: `schemas = ["public", "graphql_public"]`.
-   Nenhuma tabela do engine fica alcançável por browser no intervalo entre
-   criação e hardening. Mantém public/legacy disponível.
+1. [01-bootstrap-closed.patch](01-bootstrap-closed.patch) remove a exposição
+   prematura do schema na Data API e o ALTER ROLE/NOTIFY antecipado. Mantém
+   USAGE de schema para authenticated exclusivamente porque as políticas do
+   Storage chamam \`papelemi_engine.has_role\`; o papel anon não recebe USAGE.
+   Config local temporária: \`schemas = ["public", "graphql_public"]\`.
+   Sem o schema na allowlist do PostgREST, não há endpoint REST para o engine
+   durante bootstrap/hardening. O Storage continua funcional.
 2. Após o seed e hardening, role catalog read-only verificado: hospedado
    não tem entrada pgrst.db_schemas para authenticator em pg_db_role_setting;
    a configuração do Data API pode vir do serviço gerenciado. Conferir a
    allowlist efetiva (API settings) e confirmar que é public, graphql_public.
    Não sobrescrever schemas adicionais. Não fazer dashboard changes avulsas.
-3. [03-exposure.sql](03-exposure.sql) contém bloqueio SQL fail-closed:
-   RLS restritiva, zero grants efetivos de anon inclusive coluna e função,
-   presença de admin, revogações críticas; só depois USAGE para authenticated
-   e service_role, ALTER ROLE authenticator SET pgrst.db_schemas e reload.
+3. [03-exposure.sql](03-exposure.sql) contém gate SQL fail-closed:
+   todas as tabelas com RLS, zero grants efetivos de anon inclusive coluna,
+   sequência e função, helper privado endurecido, allowlist de RPCs e presença
+   de admin. Só então inclui o schema no pgrst.db_schemas e recarrega o PostgREST.
+   O USAGE de authenticated já existe apenas para RLS/Storage interno.
    [03-config-final.patch](03-config-final.patch) restaura o TOML final
    (a lista já existia no candidato, portanto o diff líquido do TOML é zero).
    Não incluir engine em extra_search_path. Confirmar na API REAL com

@@ -4,10 +4,11 @@
 SET LOCAL search_path = pg_catalog, pg_temp;
 SET LOCAL row_security = on;
 
--- Fail closed: the engine must remain inaccessible to browser roles until stage C.
-REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon, authenticated;
+-- Keep the Data API allowlist closed until stage C. Authenticated retains schema USAGE
+-- only for internal Storage RLS/helper evaluation; anon has no schema usage.
+REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon;
+GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
 REVOKE CREATE ON SCHEMA papelemi_engine FROM service_role;
-GRANT USAGE ON SCHEMA papelemi_engine TO service_role;
 
 -- 1-3: keep the SECURITY DEFINER role lookup in a non-exposed schema.
 -- The exposed engine helper is SECURITY INVOKER and reveals only the caller's own role.
