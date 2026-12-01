@@ -247,3 +247,51 @@ A PR #15 foi revisada contra o motor copiado. Ela deve permanecer aberta e em Dr
 Comentário de revisão registrado na [PR #15](https://github.com/hrq16000-a11y/papelemi-2026/pull/15#issuecomment-7183807569).
 
 **Decisão:** preservar #15 e #16, mas portar apenas o que ainda falta no motor original. Não criar uma segunda fonte de pedidos no schema público e não substituir a rota administrativa original.
+
+## 13. Rodada 1 — paridade visual do shell administrativo (2026-12-01)
+
+**Branch de trabalho:** `feat/papelemi-admin-ui-parity-r1-20261201`  
+**Base da rodada:** `feat/catalog-admin-parity-01-20261125` — SHA `a2917faf54ff2c39d2f2dc2e84dd70e152614283`  
+**HEAD da rodada:** `72e81b0387e89680a8aa6a374660861fee5a4052`  
+**Escopo:** frontend do shell administrativo; sem alteração de backend.
+
+### Diagnóstico do shell existente
+
+O `AdminLayout.tsx` já preservava a estrutura original da Empório, a sidebar de 256px, a navegação hierárquica, a pesquisa, o modo avançado, o logout e o tema PapeLemi. A comparação com o arquivo original da Empório confirmou que a estrutura base havia sido transferida, não precisava ser reconstruída.
+
+Foram identificados pontos de experiência a corrigir:
+- O drawer mobile era implementado manualmente com overlay e transformação CSS, sem gerenciamento modal de foco/teclado.
+- O título do cabeçalho mobile dizia apenas “Admin”.
+- Não havia breadcrumb global no shell.
+- A área principal dependia do scroll da página, em vez de possuir uma região de rolagem independente.
+- O estado ativo da navegação reconhecia somente a rota exata, não rotas filhas.
+
+### Implementado nesta rodada
+
+- Reutilizado o componente Radix Sheet já existente em `src/emp-orio/components/ui/sheet.tsx` para o drawer mobile, incluindo gestão de foco, fechamento por Escape e clique externo.
+- Mantida a sidebar desktop fixa com largura de 256px e navegação com scroll próprio.
+- Estruturado o shell em altura de viewport, com scroll independente para o conteúdo principal.
+- Identidade PapeLemi explicitada no cabeçalho mobile.
+- Breadcrumbs adicionados com o componente já existente em `src/emp-orio/components/ui/breadcrumb.tsx`, derivados da navegação canônica.
+- Melhorados estados ativos, foco visível, rótulos acessíveis e fechamento do drawer após navegação.
+- Exibida a conta autenticada no rodapé do menu e mantido o logout existente.
+
+### Arquivos alterados
+
+- `src/emp-orio/pages/admin/AdminLayout.tsx`
+
+### Preservação e limites
+
+- Nenhum SQL, migration, RLS, policy, trigger, RPC, Edge Function, autenticação, contrato de API, consulta ou mutação foi alterado nesta rodada.
+- Nenhum módulo de negócio (Dashboard, Produtos, Categorias, Pedidos ou Clientes) foi modificado.
+- `AdminMotionPreference` e suas chamadas existentes foram preservadas sem alteração.
+- Nenhuma dependência foi instalada.
+- PR #13 e sua branch de trabalho permanecem intactas.
+
+### Validação e pendências
+
+- Revisão estática do diff e confirmação dos componentes Sheet/Breadcrumb já existentes concluídas.
+- O status reportado pelo GitHub para o commit de código é Vercel **pending**; não há aprovação de build/preview a declarar.
+- A inspeção visual real em navegador nos viewports 390px, 768px e 1440px e a validação TypeScript/Lint/Build permanecem pendentes; não marcar como homologadas sem evidência.
+- A rodada não identificou nem criou dependências novas de backend. A prontidão de dados dos módulos permanece fora do escopo e será tratada somente na Rodada 2, sem mocks comerciais.
+- Próxima etapa: revisão humana do diff desta PR empilhada. Não iniciar Rodada 2, não fazer merge e não publicar em produção sem nova autorização.
