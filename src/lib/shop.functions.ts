@@ -50,6 +50,45 @@ export const getCatalogCategory = createServerFn({ method: "GET" })
     return getPublishedCategoryWithFallback(data.slug);
   });
 
+export const getCatalogCategoryWithProducts = createServerFn({ method: "GET" })
+  .validator(z.object({ slug: z.string().trim().min(1).max(80).regex(/^[a-z0-9-]+$/) }))
+  .handler(async ({ data }) => {
+    const engine = engineAdmin();
+    const { data: category, error: categoryError } = await engine
+      .from("categories")
+      .select("*")
+      .eq("slug", data.slug)
+      .eq("is_draft", false)
+      .eq("is_indexed", true)
+      .maybeSingle();
+    if (categoryError) throw new Error("Catálogo temporariamente indisponível.");
+    if (!category) return null;
+
+    const { data: rows, error: productsError } = await engine
+      .from("products")
+      .select("*")
+      .eq("category_id", category.id)
+      .eq("is_active", true)
+      .order("name");
+    if (productsError) throw new Error("Catálogo temporariamente indisponível.");
+
+    const { categoryFromEngineRow, productFromEngineRow } = await import("@/lib/catalog.repository.server");
+    return {
+      category: categoryFromEngineRow(category),
+      products: (rows ?? []).map((row) =>
+        productFromEngineRow(row as unknown as PapeLemiEngineProductRow, category.slug)
+      ),
+    };
+  });
+
+export const getCatalogCategorySummary = createServerFn({ method: "GET" })
+  .validator(z.object({ slug: z.string().trim().min(1).max(80).regex(/^[a-z0-9-]+$/) }))
+  .handler(async ({ data }) => {
+    const { getPublishedCategoryWithFallback } = await import("@/lib/catalog.repository.server");
+    const category = await getPublishedCategoryWithFallback(data.slug);
+    return category ? { slug: category.slug, name: category.name } : null;
+  });
+
 export const getCuratedPhrases = createServerFn({ method: "GET" }).handler(async () => {
   const sb = publicClient();
   const { data, error } = await sb.from("curated_phrases").select("id,phrase,occasion").eq("store_key", "papelemi").eq("active", true).order("created_at", { ascending: false }).limit(12);
