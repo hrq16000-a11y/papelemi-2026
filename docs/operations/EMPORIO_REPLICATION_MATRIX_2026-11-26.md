@@ -463,3 +463,30 @@ HEAD de código: `40119af873344476690667e27d058675ed9397ce`.
 - PR #33 (DB-R3) é somente pacote de revisão: seus patches/migrations ficam fora de `supabase/migrations` e não foram aplicados ao Supabase hospedado. Não confundir replay local com aplicação remota.
 - R2 segue bloqueada até confirmação read-only e documental do estado hospedado do schema `papelemi_engine`, migrations e ACLs. R3/produção não iniciadas.
 - Nenhuma DDL, migration, RLS, RPC, Auth, Storage, seed ou dado hospedado foi alterado nesta rodada.
+
+
+## R1.3 — gate remoto do motor Supabase (somente leitura, 01/12/2026)
+
+Projeto alvo: `gpdpfoxpbferjwbppcmb` (`papelemi-2026`), conexão PapeLemi. Projeto `ACTIVE_HEALTHY`, PostgreSQL 17.12.
+
+### Evidência remota observada
+- `list_migrations`: 10 migrations hospedadas; última `20261125215901_lock_shipping_provider_credentials`.
+- `list_tables`: apenas objetos do schema `public` listados; nenhum objeto de `papelemi_engine` ou `papelemi_private`.
+- SELECT read-only em `pg_namespace`, `pg_class`, `pg_proc` e `supabase_migrations.schema_migrations`: `to_regnamespace('papelemi_engine') = NULL`, `to_regnamespace('papelemi_private') = NULL`, zero relações/funções do engine, última migration `20261125215901`.
+- O estado do schema hospedado não corresponde ao clone de runtime da PR #13. Build Preview READY não significa motor disponível em runtime; chamadas do engine devem permanecer fail-closed.
+
+### Migrations versionadas na branch, ainda ausentes no remoto
+1. `20261125220000_add_order_360_operations.sql`
+2. `20261125223000_add_catalog_lifecycle_management.sql`
+3. `20261126000000_create_papelemi_engine_schema.sql`
+4. `20261126001000_replay_emporio_drizzle_operational_schema.sql`
+5. `20261126010000_bootstrap_papelemi_engine_admin.sql`
+6. `20261126015000_extend_papelemi_engine_storefront_contract.sql`
+7. `20261126020000_seed_papelemi_engine_with_store_data.sql`
+
+### Pré-requisitos e bloqueio
+- A branch também contém `20261125082500_restrict_order_table_to_server_role.sql`, enquanto o remoto registra `20261125082207`. PR #33 documenta a comparação normalizada byte-equivalente e a proposta de renomear no Git, sem duplicar migration nem usar `migration repair`.
+- PR #33 (`docs/db-r3-engine-preparation-20261201`) permanece pacote de revisão: patches e SQL propostos fora de `supabase/migrations`/tests ativos. Não foram aplicados no remoto.
+- A aplicação exige revisão humana do pacote DB-R3, replay local, backup/rollback comprovados, homologação de ACLs/telemetria e autorização explícita `APLICAR-ENGINE-PAPELEMI` prevista no README da PR #33.
+- R2 (login/shell sobre o motor real), seed e homologação comercial permanecem bloqueados. Não aplicar migrations, seed, DDL, RLS, RPC, Auth, Storage ou Data API nesta rodada.
+- Nenhuma leitura do Supabase de origem Empório foi feita; a única fonte do motor continua sendo o repositório versionado.
