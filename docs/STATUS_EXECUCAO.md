@@ -442,3 +442,16 @@ Enviar ao projeto Lovable identificado a tarefa unitária descrita em 11.3. O Lo
 Após a geração, revisar o diff e validar a migration em ambiente local isolado. Somente então decidir sobre a aplicação no Supabase hospedado.
 
 **Estado final desta reconciliação:** drift histórico documentado; estado de segurança atual do banco confirmado como correto; normalização aditiva especificada; geração da migration permanece pendente do fluxo gerenciado Lovable.
+
+
+### 11.6 Tentativa após aprovação explícita — 01/12/2026
+
+A aprovação explícita do responsável foi recebida para gerar a migration pelo fluxo gerenciado Lovable, mantendo as restrições de não aplicar no Supabase hospedado, não fazer merge e não publicar.
+
+Tentativa de execução:
+- O projeto correto foi confirmado como PapeLemi, Lovable ID 823eb0e0-f279-48fa-bea8-45a106062765, conectado ao repositório PapeLemi.
+- As chamadas de leitura do projeto e de envio da tarefa ao agente Lovable retornaram falha interna da integração antes de iniciar a edição.
+- A aba do editor Lovable consta no navegador conectado, mas a leitura dessa página foi bloqueada pela política de segurança do navegador; nenhuma tentativa de contornar o bloqueio foi realizada.
+- Não há message_id, edit_id, commit_sha, diff ou migration gerada que possa ser atribuída ao Lovable nesta tentativa.
+
+**Resultado:** execução aprovada, mas bloqueada tecnicamente pela indisponibilidade da integração Lovable. Nenhum crédito/Max Mode foi solicitado por esta tentativa; nenhuma alteração de schema ou de banco foi realizada. A migration continua pendente. Retomar diretamente no envio da tarefa ao projeto Lovable quando a integração estiver disponível, sem repetir a auditoria read-only já documentada.
