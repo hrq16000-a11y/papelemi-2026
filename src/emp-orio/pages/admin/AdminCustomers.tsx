@@ -375,7 +375,6 @@ const AdminCustomers = () => {
       (data || []).forEach((v: { os_name: string | null }) => v.os_name && set.add(v.os_name));
       return Array.from(set).sort();
     },
-    enabled: (tab === "visitors" || tab === "leads"),
     staleTime: 5 * 60 * 1000,
   });
 
