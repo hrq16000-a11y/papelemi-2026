@@ -1367,16 +1367,6 @@ BEGIN
 END $$;
 
 
-ALTER FUNCTION "papelemi_engine"."migrate_visitor_to_customer"("_visitor_id" "uuid") OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "papelemi_engine"."normalize_phone_digits"("_v" "text") RETURNS "text"
-    LANGUAGE "sql" IMMUTABLE
-    SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
-    AS $$
-  SELECT NULLIF(regexp_replace(coalesce(_v,''), '\D', '', 'g'), '')
-$$;
-
 CREATE OR REPLACE FUNCTION "papelemi_engine"."create_order_with_items"(_order jsonb, _items jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1765,7 +1755,7 @@ BEGIN
     'items', v_items
   );
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION papelemi_engine.approve_catalog_security(
     _scan_id UUID,
@@ -1775,7 +1765,7 @@ RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = papelemi_engine, papelemi_private, pg_catalog, public, auth, pg_temp
-AS $
+AS $$
 DECLARE
     v_user_id UUID := auth.uid();
     v_store_id UUID;
@@ -1806,14 +1796,14 @@ BEGIN
     VALUES (v_store_id, _scan_id, v_user_id, btrim(_reason))
     ON CONFLICT (store_id, scan_id) DO NOTHING;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION papelemi_engine.rebuild_media_inventory_internal()
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = papelemi_engine, pg_catalog, public, storage, pg_temp
-AS $
+AS $$
 DECLARE
     v_base TEXT := 'https://gpdpfoxpbferjwbppcmb.supabase.co/storage/v1/object/public/';
     v_active INTEGER;
@@ -1981,7 +1971,7 @@ BEGIN
         'ran_at', now()
     );
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION papelemi_engine.consume_shipping_quote_rate_limit_for_store(
     _store_id UUID,
@@ -1993,7 +1983,7 @@ RETURNS INTEGER
 LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = papelemi_engine, papelemi_private, pg_catalog, public, auth, pg_temp
-AS $
+AS $$
 DECLARE
     v_count INTEGER;
     v_store_id UUID;
@@ -2001,7 +1991,7 @@ BEGIN
     v_store_id := papelemi_private.resolve_request_store_id(_store_id);
     PERFORM set_config('app.current_store_id', v_store_id::TEXT, TRUE);
 
-    IF _ip_hash IS NULL OR _ip_hash !~ '^[0-9a-f]{64}
+    IF _ip_hash IS NULL OR _ip_hash !~ '^[0-9a-f]{64}$'
  THEN
         RAISE EXCEPTION 'Invalid rate-limit fingerprint';
     END IF;
@@ -2027,7 +2017,7 @@ BEGIN
 
     RETURN v_count;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION papelemi_engine.consume_shipping_quote_rate_limit(
     _ip_hash TEXT,
@@ -2038,13 +2028,13 @@ RETURNS INTEGER
 LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = papelemi_engine, papelemi_private, pg_catalog, public, auth, pg_temp
-AS $
+AS $$
 BEGIN
     RETURN papelemi_engine.consume_shipping_quote_rate_limit_for_store(
         NULL, _ip_hash, _window_start, _limit
     );
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION
     papelemi_engine.consume_shipping_quote_rate_limit_for_store(UUID, TEXT, TIMESTAMPTZ, INTEGER)
