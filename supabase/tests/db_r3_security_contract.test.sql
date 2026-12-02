@@ -1,6 +1,7 @@
 -- Local pgTAP only. Never run in hosted PapeLemi.
 BEGIN;
 SELECT plan(42);
+SELECT set_config('test.store_a_id',(SELECT id::text FROM public.stores WHERE store_key='papelemi'),true);
 
 SELECT ok(NOT has_function_privilege('anon','public.papelemi_record_order_status_history()','EXECUTE'), 'anon cannot execute the order status trigger function');
 SELECT ok(NOT has_function_privilege('authenticated','public.papelemi_record_order_status_history()','EXECUTE'), 'authenticated cannot execute the order status trigger function');
@@ -22,7 +23,7 @@ SELECT diag(
         'apply_default_weight','save_product_full','revert_product_version',
         'retry_image_processing_job','mark_visitor_as_lead',
         'migrate_customer_to_user_link','migrate_visitor_to_customer',
-        'approve_catalog_security','catalog_security_status'
+        'approve_catalog_security','catalog_security_status','request_admin_access'
       )
   ), '<none>')
 );
@@ -142,10 +143,10 @@ SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000a1","r
 SELECT ok(NOT papelemi_engine.has_role('00000000-0000-4000-8000-0000000000a1','admin'), 'anonymous Auth session fails even with authenticated Postgres role');
 
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated","session_id":"00000000-0000-4000-8000-0000000000a3","is_anonymous":false}';
-SELECT * FROM papelemi_engine.set_store_context((SELECT id FROM public.stores WHERE store_key='papelemi'));
-SELECT is(papelemi_private.current_store_id(), (SELECT id FROM public.stores WHERE store_key='papelemi'), 'admin session resolves the active PapeLemi store');
+SELECT * FROM papelemi_engine.set_store_context(current_setting('test.store_a_id')::uuid);
+SELECT is(papelemi_private.current_store_id(), current_setting('test.store_a_id')::uuid, 'admin session resolves the active PapeLemi store');
 SELECT ok(papelemi_engine.has_role('00000000-0000-4000-8000-0000000000a1','admin'), 'owner can verify own admin role');
-SELECT ok((SELECT count(*) FROM papelemi_engine.products WHERE store_id=(SELECT id FROM public.stores WHERE store_key='papelemi') AND is_active IS TRUE) > 0, 'authenticated admin can load seeded catalog in the active store');
+SELECT ok((SELECT count(*) FROM papelemi_engine.products WHERE store_id=current_setting('test.store_a_id')::uuid AND is_active IS TRUE) > 0, 'authenticated admin can load seeded catalog in the active store');
 
 RESET ROLE;
 SET LOCAL ROLE service_role;

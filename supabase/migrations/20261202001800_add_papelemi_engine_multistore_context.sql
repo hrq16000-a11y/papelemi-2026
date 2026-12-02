@@ -1528,7 +1528,7 @@ BEGIN
         'apply_default_weight','save_product_full','revert_product_version',
         'retry_image_processing_job','mark_visitor_as_lead',
         'migrate_customer_to_user_link','migrate_visitor_to_customer',
-        'approve_catalog_security','catalog_security_status'
+        'approve_catalog_security','catalog_security_status','request_admin_access'
       )
   LOOP
     EXECUTE format(
