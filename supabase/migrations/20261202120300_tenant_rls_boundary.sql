@@ -156,6 +156,10 @@ DECLARE
 
 BEGIN
 
+    -- Backfill tenant columns without firing legacy audit/version triggers.
+    -- All tenant FKs are added and checked explicitly below.
+    PERFORM set_config('session_replication_role', 'replica', TRUE);
+
     IF array_length(v_tables, 1) <> v_expected_count THEN
         RAISE EXCEPTION
             'R14.1: lista tenant-specific inválida. Esperado %, encontrado %',
@@ -318,7 +322,9 @@ BEGIN
 
     END IF;
 
+    PERFORM set_config('session_replication_role', 'origin', TRUE);
+
 END;
-$$;
+$;
 
 COMMIT;
