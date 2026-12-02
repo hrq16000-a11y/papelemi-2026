@@ -1270,7 +1270,7 @@ END $$;
 CREATE OR REPLACE FUNCTION "papelemi_engine"."mark_sitemap_dirty"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET search_path = pg_catalog, papelemi_engine, pg_temp
-    AS $
+    AS $$
 DECLARE v_store_id uuid := papelemi_private.current_store_id();
 BEGIN
   IF v_store_id IS NULL THEN RETURN NULL; END IF;
@@ -1290,7 +1290,7 @@ $$;
 CREATE OR REPLACE FUNCTION "papelemi_engine"."bump_search_cache_version"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET search_path = pg_catalog, papelemi_engine, pg_temp
-    AS $
+    AS $$
 DECLARE v_store_id uuid := papelemi_private.current_store_id();
 BEGIN
   IF v_store_id IS NULL THEN RETURN NULL; END IF;
@@ -1469,14 +1469,14 @@ END $$;
 CREATE OR REPLACE FUNCTION "papelemi_engine"."approve_catalog_security"("_scan_id" "uuid", "_reason" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET search_path = pg_catalog, papelemi_engine, pg_temp
-    AS $ BEGIN IF papelemi_private.current_store_id() IS NULL OR NOT papelemi_engine.has_role(auth.uid(),'admin') THEN RAISE EXCEPTION 'Admin access required' USING ERRCODE='42501'; END IF; IF _reason IS NULL OR length(btrim(_reason))<10 THEN RAISE EXCEPTION 'Provide a detailed approval reason'; END IF; IF _scan_id IS NULL OR _scan_id IS DISTINCT FROM papelemi_engine.unresolved_catalog_security_scan() THEN RAISE EXCEPTION 'Blocking scan changed, refresh first'; END IF; INSERT INTO papelemi_engine.catalog_security_approvals(store_id,scan_id,approved_by,reason) VALUES(papelemi_private.current_store_id(),_scan_id,auth.uid(),btrim(_reason)) ON CONFLICT(scan_id) DO NOTHING; END; $$;
+    AS $$ BEGIN IF papelemi_private.current_store_id() IS NULL OR NOT papelemi_engine.has_role(auth.uid(),'admin') THEN RAISE EXCEPTION 'Admin access required' USING ERRCODE='42501'; END IF; IF _reason IS NULL OR length(btrim(_reason))<10 THEN RAISE EXCEPTION 'Provide a detailed approval reason'; END IF; IF _scan_id IS NULL OR _scan_id IS DISTINCT FROM papelemi_engine.unresolved_catalog_security_scan() THEN RAISE EXCEPTION 'Blocking scan changed, refresh first'; END IF; INSERT INTO papelemi_engine.catalog_security_approvals(store_id,scan_id,approved_by,reason) VALUES(papelemi_private.current_store_id(),_scan_id,auth.uid(),btrim(_reason)) ON CONFLICT(scan_id) DO NOTHING; END; $$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."catalog_security_status"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET search_path = pg_catalog, papelemi_engine, pg_temp
-    AS $ DECLARE blocked_scan uuid; enabled boolean; v_store_id uuid := papelemi_private.current_store_id(); BEGIN IF v_store_id IS NULL THEN RAISE EXCEPTION 'Store context required' USING ERRCODE='42501'; END IF; IF NOT(papelemi_engine.has_role(auth.uid(),'admin') OR papelemi_engine.has_role(auth.uid(),'editor')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF; SELECT coalesce(block_catalog,true) INTO enabled FROM papelemi_engine.operational_settings WHERE store_id=v_store_id AND id=true; blocked_scan:=papelemi_engine.unresolved_catalog_security_scan(); RETURN jsonb_build_object('blocked',coalesce(enabled,true) AND blocked_scan IS NOT NULL,'scan_id',blocked_scan,'approved',false); END; $$;
+    AS $$ DECLARE blocked_scan uuid; enabled boolean; v_store_id uuid := papelemi_private.current_store_id(); BEGIN IF v_store_id IS NULL THEN RAISE EXCEPTION 'Store context required' USING ERRCODE='42501'; END IF; IF NOT(papelemi_engine.has_role(auth.uid(),'admin') OR papelemi_engine.has_role(auth.uid(),'editor')) THEN RAISE EXCEPTION 'Access denied' USING ERRCODE='42501'; END IF; SELECT coalesce(block_catalog,true) INTO enabled FROM papelemi_engine.operational_settings WHERE store_id=v_store_id AND id=true; blocked_scan:=papelemi_engine.unresolved_catalog_security_scan(); RETURN jsonb_build_object('blocked',coalesce(enabled,true) AND blocked_scan IS NOT NULL,'scan_id',blocked_scan,'approved',false); END; $$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."unresolved_catalog_security_scan"() RETURNS "uuid"
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET search_path = pg_catalog, papelemi_engine, pg_temp
-    AS $ WITH latest AS (SELECT findings FROM papelemi_engine.security_scan_runs WHERE store_id=papelemi_private.current_store_id() AND status='ok' ORDER BY created_at DESC,id DESC LIMIT 1) SELECT r.id FROM papelemi_engine.security_scan_runs r WHERE r.store_id=papelemi_private.current_store_id() AND r.status='ok' AND r.high_regression AND NOT EXISTS(SELECT 1 FROM papelemi_engine.catalog_security_approvals a WHERE a.store_id=r.store_id AND a.scan_id=r.id) AND EXISTS (SELECT 1 FROM jsonb_array_elements(r.findings) f CROSS JOIN latest l CROSS JOIN LATERAL jsonb_array_elements(l.findings) c WHERE f->>'severity' IN ('high','critical') AND c->>'severity' IN ('high','critical') AND f->>'id'=c->>'id' AND f->>'package'=c->>'package') ORDER BY r.created_at DESC,r.id DESC LIMIT 1; $$;
+    AS $$ WITH latest AS (SELECT findings FROM papelemi_engine.security_scan_runs WHERE store_id=papelemi_private.current_store_id() AND status='ok' ORDER BY created_at DESC,id DESC LIMIT 1) SELECT r.id FROM papelemi_engine.security_scan_runs r WHERE r.store_id=papelemi_private.current_store_id() AND r.status='ok' AND r.high_regression AND NOT EXISTS(SELECT 1 FROM papelemi_engine.catalog_security_approvals a WHERE a.store_id=r.store_id AND a.scan_id=r.id) AND EXISTS (SELECT 1 FROM jsonb_array_elements(r.findings) f CROSS JOIN latest l CROSS JOIN LATERAL jsonb_array_elements(l.findings) c WHERE f->>'severity' IN ('high','critical') AND c->>'severity' IN ('high','critical') AND f->>'id'=c->>'id' AND f->>'package'=c->>'package') ORDER BY r.created_at DESC,r.id DESC LIMIT 1; $$;
