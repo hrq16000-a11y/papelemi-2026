@@ -58,6 +58,7 @@ export interface DbSegment {
   id: string;
   name: string;
   slug: string;
+  external_ref?: string | null;
 }
 
 export interface DbCategory {
@@ -71,6 +72,7 @@ export interface DbCategory {
   is_indexed?: boolean | null;
   is_draft?: boolean | null;
   description?: string | null;
+  external_ref?: string | null;
 }
 
 export interface DbOccasion {
@@ -85,6 +87,7 @@ export interface DbOccasion {
   is_indexed?: boolean | null;
   is_draft?: boolean | null;
   created_at: string;
+  external_ref?: string | null;
 }
 
 export interface DbTag {
@@ -92,6 +95,63 @@ export interface DbTag {
   name: string;
   slug: string;
   created_at: string | null;
+  external_ref?: string | null;
+}
+
+export type SaveProductErrorKind =
+  | "stale_version"
+  | "slug_taken"
+  | "fk_missing"
+  | "forbidden"
+  | "invalid";
+
+export interface SaveProductError extends Error {
+  kind: SaveProductErrorKind;
+  code?: string;
+}
+
+export interface SaveProductFullPayload {
+  id?: string | null;
+  expected_updated_at?: string | null;
+  store_id?: string;
+  product: Record<string, unknown>;
+  occasion_ids: string[];
+  tag_ids: string[];
+  segment_ids: string[];
+}
+
+export interface SaveProductFullResult {
+  id: string;
+  slug: string;
+  updated_at: string;
+  row?: DbProduct;
+}
+
+function classifySaveError(error: unknown): SaveProductError {
+  const source = error && typeof error === "object"
+    ? error as { message?: unknown; code?: unknown; hint?: unknown }
+    : {};
+  const message = typeof source.message === "string"
+    ? source.message
+    : String(error ?? "Erro ao salvar produto.");
+  const code = typeof source.code === "string" ? source.code : undefined;
+  const hint = typeof source.hint === "string" ? source.hint : "";
+  let kind: SaveProductErrorKind = "invalid";
+
+  if (code === "40001" || message.includes("stale_version") || hint.includes("stale_version")) {
+    kind = "stale_version";
+  } else if (code === "23505") {
+    kind = "slug_taken";
+  } else if (code === "23503") {
+    kind = "fk_missing";
+  } else if (code === "42501") {
+    kind = "forbidden";
+  }
+
+  const classified = new Error(message) as SaveProductError;
+  classified.kind = kind;
+  if (code) classified.code = code;
+  return classified;
 }
 
 // Fetch all products with relations (optimized single query with nested selects)

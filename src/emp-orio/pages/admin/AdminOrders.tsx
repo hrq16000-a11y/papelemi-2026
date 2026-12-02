@@ -133,6 +133,7 @@ const AdminOrders = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { currentStoreId: storeId, status: storeStatus } = useAdminStore();
+  const storeDb = supabase as any;
   const storeIdRef = useRef(storeId);
 
   useEffect(() => {
@@ -158,7 +159,7 @@ const AdminOrders = () => {
     enabled: storeStatus === "ready" && !!storeId,
     queryFn: async () => {
       if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
-      let query = supabase
+      let query = storeDb
         .from("orders")
         .select("*")
         .eq("store_id", storeId)
@@ -177,7 +178,7 @@ const AdminOrders = () => {
   // Fetch order items only inside the same active store.
   const fetchOrderItems = async (orderId: string) => {
     if (!storeId || storeStatus !== "ready") return [];
-    const { data, error } = await supabase
+    const { data, error } = await storeDb
       .from("order_items")
       .select("*")
       .eq("store_id", storeId)
@@ -210,7 +211,7 @@ const AdminOrders = () => {
         update.shipped_at = new Date().toISOString();
       }
 
-      const { error } = await supabase
+      const { error } = await storeDb
         .from('orders')
         .update(update as never)
         .eq('store_id', storeId).eq('id', orderId);
@@ -288,7 +289,7 @@ const AdminOrders = () => {
       const { error: invokeErr } = await supabase.functions.invoke('send-order-email', { body: payload });
 
       // Audit attempt (triggered_by/email auto-filled by trigger)
-      await supabase.from('tracking_email_log').insert({
+      await storeDb.from('tracking_email_log').insert({
         store_id: storeId,
         order_id: order.id,
         order_code: order.order_code,

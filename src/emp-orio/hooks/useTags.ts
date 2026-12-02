@@ -8,6 +8,7 @@ export interface Tag {
   name: string;
   slug: string;
   created_at: string;
+  external_ref?: string | null;
 }
 
 export const useTags = () => {
@@ -47,7 +48,7 @@ export const useProductTags = (productId: string) => {
       : [...adminStoreKeys.root, "unselected", "product-tags", productId],
     queryFn: async (): Promise<string[]> => {
       if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
-      const { data, error } = await supabase
+      const { data, error } = await (supabase as any)
         .from("product_tags")
         .select("tag_id")
         .eq("store_id", storeId)

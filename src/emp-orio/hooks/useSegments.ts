@@ -7,6 +7,7 @@ export interface DbSegment {
   id: string;
   name: string;
   slug: string;
+  external_ref?: string | null;
   description: string | null;
   image_url: string | null;
   meta_title: string | null;

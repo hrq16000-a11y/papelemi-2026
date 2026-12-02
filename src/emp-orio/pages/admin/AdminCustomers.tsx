@@ -148,6 +148,7 @@ const AdminCustomers = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const ws = useAdminWorkspaceStore();
   const { currentStoreId: storeId, status: storeStatus } = useAdminStore();
+  const storeDb = supabase as any;
 
   // ============ Persistência URL + store ============
   const tabParam = searchParams.get("tab") as TabKey | null;
@@ -268,7 +269,7 @@ const AdminCustomers = () => {
     enabled: storeStatus === "ready" && !!storeId,
     queryFn: async () => {
       if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
-      const { data, error } = await supabase
+      const { data, error } = await storeDb
         .from("customer_overview")
         .select("*")
         .eq("store_id", storeId)
@@ -313,7 +314,7 @@ const AdminCustomers = () => {
     enabled: storeStatus === "ready" && !!storeId && (tab === "visitors" || tab === "leads"),
     queryFn: async () => {
       if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
-      let q = supabase
+      let q = storeDb
         .from("visitors")
         .select("*", { count: "exact" })
         .eq("store_id", storeId)
@@ -364,7 +365,7 @@ const AdminCustomers = () => {
     enabled: storeStatus === "ready" && !!storeId && (tab === "visitors" || tab === "leads"),
     queryFn: async () => {
       if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
-      const { data, error } = await supabase
+      const { data, error } = await storeDb
         .from("visitors")
         .select("os_name")
         .eq("store_id", storeId)
@@ -386,7 +387,7 @@ const AdminCustomers = () => {
     enabled: storeStatus === "ready" && !!storeId,
     queryFn: async () => {
       if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
-      const { data, error } = await supabase
+      const { data, error } = await storeDb
         .from("visitors")
         .select("ip_country, ip_region, ip_city")
         .eq("store_id", storeId)
@@ -437,10 +438,10 @@ const AdminCustomers = () => {
         tags: form.tags ? form.tags.split(",").map((t) => t.trim()).filter(Boolean) : [],
       };
       if (input.id) {
-        const { error } = await supabase.from("customers").update(payload).eq("store_id", storeId).eq("id", input.id);
+        const { error } = await storeDb.from("customers").update(payload).eq("store_id", storeId).eq("id", input.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("customers").insert(payload);
+        const { error } = await storeDb.from("customers").insert(payload);
         if (error) throw error;
       }
     },
@@ -456,7 +457,7 @@ const AdminCustomers = () => {
   const deleteMut = useMutation({
     mutationFn: async (id: string) => {
       if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
-      const { error } = await supabase.from("customers").delete().eq("store_id", storeId).eq("id", id);
+      const { error } = await storeDb.from("customers").delete().eq("store_id", storeId).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -502,7 +503,7 @@ const AdminCustomers = () => {
       else {
         // Busca pontual quando não está na página atual
         const requestedStoreId = storeId;
-        void supabase.from("visitors").select("*")
+        void storeDb.from("visitors").select("*")
           .eq("store_id", requestedStoreId)
           .eq("visitor_id", drawerId)
           .maybeSingle()
