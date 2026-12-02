@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(34);
+SELECT plan(26);
 
 SELECT has_column('public','stores','id','store registry exposes canonical UUID');
 SELECT has_column('public','stores','logo_url','store registry exposes optional logo');
@@ -49,10 +49,10 @@ VALUES
  ('00000000-0000-4000-8000-0000000000f1',(SELECT id FROM public.stores WHERE store_key='papelemi'),'QA Store A Category','qa-shared-category','qa:category:a'),
  ('00000000-0000-4000-8000-0000000000f2',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),'QA Store B Category','qa-shared-category','qa:category:b');
 
-INSERT INTO papelemi_engine.products (id,store_id,category_id,name,slug,price,external_ref,is_active)
+INSERT INTO papelemi_engine.products (id,store_id,category_id,name,slug,price,weight,external_ref,is_active)
 VALUES
- ('00000000-0000-4000-8000-0000000000c1',(SELECT id FROM public.stores WHERE store_key='papelemi'),'00000000-0000-4000-8000-0000000000f1','Store A Fixture','qa-shared-slug',1,'qa-shared-ref',true),
- ('00000000-0000-4000-8000-0000000000d2',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),'00000000-0000-4000-8000-0000000000f2','Store B Fixture','qa-shared-slug',1,'qa-shared-ref',true);
+ ('00000000-0000-4000-8000-0000000000c1',(SELECT id FROM public.stores WHERE store_key='papelemi'),'00000000-0000-4000-8000-0000000000f1','Store A Fixture','qa-shared-slug',1,0.15,'qa-shared-ref',true),
+ ('00000000-0000-4000-8000-0000000000d2',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),'00000000-0000-4000-8000-0000000000f2','Store B Fixture','qa-shared-slug',1,0.15,'qa-shared-ref',true);
 RESET ROLE;
 
 SET LOCAL ROLE authenticated;
@@ -81,17 +81,17 @@ SELECT is((SELECT count(*)::int FROM papelemi_engine.products WHERE store_id=(SE
 SELECT is((SELECT count(*)::int FROM papelemi_engine.products WHERE store_id=(SELECT id FROM public.stores WHERE store_key='papelemi')),0,'user B cannot read store A product');
 
 SELECT throws_ok(
-  $SELECT papelemi_engine.save_product_full(jsonb_build_object(
+  $$SELECT papelemi_engine.save_product_full(jsonb_build_object(
     'store_id',(SELECT id FROM public.stores WHERE store_key='papelemi'),
     'product',jsonb_build_object('name','Cross Store RPC Product','slug','qa-cross-store-rpc-product','price',1,'weight',0.15,'requires_shipping',false)
-  ))$,
+  ))$$,
   '42501','forbidden','user B cannot use a SECURITY DEFINER product RPC against store A'
 );
 SELECT lives_ok(
-  $SELECT papelemi_engine.save_product_full(jsonb_build_object(
+  $$SELECT papelemi_engine.save_product_full(jsonb_build_object(
     'store_id',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),
     'product',jsonb_build_object('name','Store B RPC Product','slug','qa-store-b-rpc-product','price',1,'weight',0.15,'requires_shipping',false)
-  ))$,
+  ))$$,
   'user B can use the product RPC inside active store B'
 );
 SELECT is((SELECT count(*)::int FROM papelemi_engine.products WHERE store_id=(SELECT id FROM public.stores WHERE store_key='qa-store-b') AND slug='qa-store-b-rpc-product'),1,'SECURITY DEFINER product RPC persists only within active store B');

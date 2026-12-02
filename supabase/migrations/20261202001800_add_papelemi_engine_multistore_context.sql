@@ -1508,3 +1508,33 @@ REVOKE ALL ON FUNCTION papelemi_engine.audit_pdp_sections() FROM PUBLIC, anon, a
 REVOKE ALL ON FUNCTION papelemi_engine.mark_sitemap_dirty() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION papelemi_engine.bump_search_cache_version() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION papelemi_engine.unresolved_catalog_security_scan() FROM PUBLIC, anon, authenticated, service_role;
+
+-- Default-deny browser execution for every SECURITY DEFINER function that is
+-- not an explicitly reviewed RPC. Trigger/internal functions remain callable
+-- by their owning SECURITY DEFINER routines but are not browser endpoints.
+DO $$
+DECLARE
+  v_function record;
+BEGIN
+  FOR v_function IN
+    SELECT p.oid::regprocedure AS signature
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'papelemi_engine'
+      AND p.prosecdef
+      AND p.proname NOT IN (
+        'get_user_stores','set_store_context','clear_store_context',
+        'get_unified_profile','get_unified_timeline','check_resend_email_cooldown',
+        'apply_default_weight','save_product_full','revert_product_version',
+        'retry_image_processing_job','mark_visitor_as_lead',
+        'migrate_customer_to_user_link','migrate_visitor_to_customer',
+        'approve_catalog_security','catalog_security_status'
+      )
+  LOOP
+    EXECUTE format(
+      'REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated',
+      v_function.signature
+    );
+  END LOOP;
+END;
+$$;

@@ -7,6 +7,25 @@ SELECT ok(NOT has_function_privilege('authenticated','public.papelemi_record_ord
 SELECT ok(has_function_privilege('service_role','public.papelemi_record_order_status_history()','EXECUTE'), 'service role retains the order status trigger function');
 SELECT ok(NOT has_schema_privilege('anon','papelemi_engine','USAGE'), 'anon cannot resolve engine objects');
 SELECT ok(has_schema_privilege('authenticated','papelemi_engine','USAGE'), 'authenticated can access the final engine API');
+SELECT diag(
+  'Unreviewed SECURITY DEFINER functions with authenticated EXECUTE: ' ||
+  COALESCE((
+    SELECT string_agg(p.proname, ', ' ORDER BY p.proname)
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'papelemi_engine'
+      AND p.prosecdef
+      AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+      AND p.proname NOT IN (
+        'get_user_stores','set_store_context','clear_store_context',
+        'get_unified_profile','get_unified_timeline','check_resend_email_cooldown',
+        'apply_default_weight','save_product_full','revert_product_version',
+        'retry_image_processing_job','mark_visitor_as_lead',
+        'migrate_customer_to_user_link','migrate_visitor_to_customer',
+        'approve_catalog_security','catalog_security_status'
+      )
+  ), '<none>')
+);
 SELECT ok(NOT EXISTS (
   SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname='papelemi_engine' AND c.relkind IN ('r','p','v','m','f')
@@ -126,7 +145,7 @@ SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000a1","r
 SELECT * FROM papelemi_engine.set_store_context((SELECT id FROM public.stores WHERE store_key='papelemi'));
 SELECT is(papelemi_private.current_store_id(), (SELECT id FROM public.stores WHERE store_key='papelemi'), 'admin session resolves the active PapeLemi store');
 SELECT ok(papelemi_engine.has_role('00000000-0000-4000-8000-0000000000a1','admin'), 'owner can verify own admin role');
-SELECT ok((SELECT count(*) FROM papelemi_engine.products) > 0, 'authenticated admin can load seeded catalog');
+SELECT ok((SELECT count(*) FROM papelemi_engine.products WHERE store_id=(SELECT id FROM public.stores WHERE store_key='papelemi') AND is_active IS TRUE) > 0, 'authenticated admin can load seeded catalog in the active store');
 
 RESET ROLE;
 SET LOCAL ROLE service_role;
