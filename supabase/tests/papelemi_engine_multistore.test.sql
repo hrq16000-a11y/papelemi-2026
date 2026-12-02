@@ -83,14 +83,14 @@ SELECT is((SELECT count(*)::int FROM papelemi_engine.products WHERE store_id=(SE
 SELECT throws_ok(
   $SELECT papelemi_engine.save_product_full(jsonb_build_object(
     'store_id',(SELECT id FROM public.stores WHERE store_key='papelemi'),
-    'product',jsonb_build_object('name','Cross Store RPC Product','slug','qa-cross-store-rpc-product','price',1,'requires_shipping',false)
+    'product',jsonb_build_object('name','Cross Store RPC Product','slug','qa-cross-store-rpc-product','price',1,'weight',0.15,'requires_shipping',false)
   ))$,
   '42501','forbidden','user B cannot use a SECURITY DEFINER product RPC against store A'
 );
 SELECT lives_ok(
   $SELECT papelemi_engine.save_product_full(jsonb_build_object(
     'store_id',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),
-    'product',jsonb_build_object('name','Store B RPC Product','slug','qa-store-b-rpc-product','price',1,'requires_shipping',false)
+    'product',jsonb_build_object('name','Store B RPC Product','slug','qa-store-b-rpc-product','price',1,'weight',0.15,'requires_shipping',false)
   ))$,
   'user B can use the product RPC inside active store B'
 );

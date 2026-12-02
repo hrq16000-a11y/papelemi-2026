@@ -1,6 +1,6 @@
 -- Local pgTAP only. Never run in hosted PapeLemi.
 BEGIN;
-SELECT plan(41);
+SELECT plan(42);
 
 SELECT ok(NOT has_function_privilege('anon','public.papelemi_record_order_status_history()','EXECUTE'), 'anon cannot execute the order status trigger function');
 SELECT ok(NOT has_function_privilege('authenticated','public.papelemi_record_order_status_history()','EXECUTE'), 'authenticated cannot execute the order status trigger function');
@@ -124,6 +124,7 @@ SELECT ok(NOT papelemi_engine.has_role('00000000-0000-4000-8000-0000000000a1','a
 
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated","session_id":"00000000-0000-4000-8000-0000000000a3","is_anonymous":false}';
 SELECT * FROM papelemi_engine.set_store_context((SELECT id FROM public.stores WHERE store_key='papelemi'));
+SELECT is(papelemi_private.current_store_id(), (SELECT id FROM public.stores WHERE store_key='papelemi'), 'admin session resolves the active PapeLemi store');
 SELECT ok(papelemi_engine.has_role('00000000-0000-4000-8000-0000000000a1','admin'), 'owner can verify own admin role');
 SELECT ok((SELECT count(*) FROM papelemi_engine.products) > 0, 'authenticated admin can load seeded catalog');
 

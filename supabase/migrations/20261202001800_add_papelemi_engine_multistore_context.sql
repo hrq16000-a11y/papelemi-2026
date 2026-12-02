@@ -1498,3 +1498,13 @@ CREATE OR REPLACE FUNCTION "papelemi_engine"."unresolved_catalog_security_scan"(
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET search_path = pg_catalog, papelemi_engine, pg_temp
     AS $$ WITH latest AS (SELECT findings FROM papelemi_engine.security_scan_runs WHERE store_id=papelemi_private.current_store_id() AND status='ok' ORDER BY created_at DESC,id DESC LIMIT 1) SELECT r.id FROM papelemi_engine.security_scan_runs r WHERE r.store_id=papelemi_private.current_store_id() AND r.status='ok' AND r.high_regression AND NOT EXISTS(SELECT 1 FROM papelemi_engine.catalog_security_approvals a WHERE a.store_id=r.store_id AND a.scan_id=r.id) AND EXISTS (SELECT 1 FROM jsonb_array_elements(r.findings) f CROSS JOIN latest l CROSS JOIN LATERAL jsonb_array_elements(l.findings) c WHERE f->>'severity' IN ('high','critical') AND c->>'severity' IN ('high','critical') AND f->>'id'=c->>'id' AND f->>'package'=c->>'package') ORDER BY r.created_at DESC,r.id DESC LIMIT 1; $$;
+
+-- Trigger-only and internal scan functions are not browser-callable RPCs.
+REVOKE ALL ON FUNCTION papelemi_engine.track_product_version() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION papelemi_engine.sync_product_slugs_from_products() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION papelemi_engine.auto_create_redirect_on_slug_change() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION papelemi_engine.audit_home_sections() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION papelemi_engine.audit_pdp_sections() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION papelemi_engine.mark_sitemap_dirty() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION papelemi_engine.bump_search_cache_version() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION papelemi_engine.unresolved_catalog_security_scan() FROM PUBLIC, anon, authenticated, service_role;
