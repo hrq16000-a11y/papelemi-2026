@@ -661,7 +661,7 @@ BEGIN
 
   RETURN jsonb_build_object('id', v_row.id, 'slug', v_row.slug, 'updated_at', v_row.updated_at, 'row', to_jsonb(v_row));
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."set_user_role"("_user_id" "uuid", "_role" "text", "_action" "text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -721,7 +721,7 @@ BEGIN
 
   RETURN jsonb_build_object('ok', true);
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."promote_user_to_admin"("_email" "text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -779,7 +779,7 @@ BEGIN
 
   RETURN jsonb_build_object('success', true, 'user_id', v_target_id);
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."request_admin_access"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -835,7 +835,7 @@ BEGIN
 
   RETURN jsonb_build_object('success', true, 'request_id', v_new_id, 'requested_at', now());
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."reject_admin_request"("_user_id" "uuid", "_reason" "text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -881,7 +881,7 @@ BEGIN
 
   RETURN jsonb_build_object('success', true, 'updated', v_updated);
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."track_pageview"("_visitor_id" "text", "_session_id" "uuid", "_path" "text", "_title" "text", "_product_slug" "text", "_referrer" "text", "_from_path" "text" DEFAULT NULL::"text", "_cta_id" "text" DEFAULT NULL::"text", "_event_type" "text" DEFAULT 'pageview'::"text") RETURNS "uuid"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -934,7 +934,7 @@ BEGIN
 
   RETURN v_id;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."track_heartbeat"("_visitor_id" "text", "_pageview_id" "uuid", "_delta_seconds" integer, "_scroll_depth" integer) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -976,7 +976,7 @@ BEGIN
          last_seen_at       = now()
    WHERE store_id = v_store_id AND visitor_id = _visitor_id;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."track_pdp_funnel_batch"("_events" "jsonb") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1011,7 +1011,7 @@ BEGIN
     CASE WHEN e ? 'meta' AND jsonb_typeof(e->'meta') = 'object' THEN e->'meta' ELSE NULL END
   FROM jsonb_array_elements(_events) AS e;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."record_coupon_use"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1045,7 +1045,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."sync_product_slugs_from_products"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1156,7 +1156,7 @@ BEGIN
          last_seen_at       = now()
    WHERE visitor_id = _visitor_id;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."auto_create_redirect_on_slug_change"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1201,7 +1201,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."track_product_version"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1237,7 +1237,7 @@ BEGIN
 
   RETURN NULL;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."bump_search_cache_version"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1252,7 +1252,7 @@ BEGIN
         updated_at = now();
   RETURN NULL;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."mark_sitemap_dirty"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1272,7 +1272,7 @@ BEGIN
         updated_at = now();
   RETURN NULL;
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."log_search"("_q" "text", "_result_count" integer, "_suggestion" "text" DEFAULT NULL::"text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1301,7 +1301,7 @@ BEGIN
     nullif(_suggestion, '')
   );
 END;
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."migrate_visitor_to_customer"("_visitor_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1375,7 +1375,7 @@ CREATE OR REPLACE FUNCTION "papelemi_engine"."normalize_phone_digits"("_v" "text
     SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
     AS $$
   SELECT NULLIF(regexp_replace(coalesce(_v,''), '\D', '', 'g'), '')
-$$
+$$;
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."create_order_with_items"(_order jsonb, _items jsonb)
 RETURNS jsonb
