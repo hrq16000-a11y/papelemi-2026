@@ -33,11 +33,15 @@ import {
   AlertDialogTitle,
 } from '@/emp-orio/components/ui/alert-dialog';
 import { useToast } from '@/emp-orio/hooks/use-toast';
-import { useDbProducts, useDeleteProduct, useUpdateProduct } from '@/emp-orio/hooks/useProducts';
+import { useDeleteProduct, useUpdateProduct } from '@/emp-orio/hooks/useProducts';
+import { useAdminDbProducts } from '@/emp-orio/hooks/useAdminStoreData';
+import { useAdminStore } from '@/emp-orio/contexts/AdminStoreContext';
+import { AdminResourceState } from '@/emp-orio/components/admin/AdminResourceState';
 import { urls } from '@/emp-orio/lib/urls';
 
 const AdminProducts = () => {
-  const { data: products, isLoading } = useDbProducts();
+  const { data: products, isLoading, error, refetch } = useAdminDbProducts();
+  const { currentStoreId: storeId, status: storeStatus } = useAdminStore();
   const deleteProduct = useDeleteProduct();
   const updateProduct = useUpdateProduct();
   const { toast } = useToast();
@@ -457,7 +461,10 @@ const AdminProducts = () => {
                                   !p.width_cm || Number(p.width_cm) <= 0 ||
                                   !p.height_cm || Number(p.height_cm) <= 0);
                               if (!bad) return null;
-                              return (
+                              if (storeStatus === "loading" || storeStatus === "switching" || isLoading) return <AdminResourceState loading>{null}</AdminResourceState>;
+  if (storeStatus !== "ready" || !storeId || error) return <AdminResourceState error={error ?? new Error("Selecione uma loja autorizada.")} onRetry={() => void refetch()}>{null}</AdminResourceState>;
+
+  return (
                                 <Link
                                   to={`/admin/produtos/${product.slug}`}
                                   className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-500/20 transition-colors dark:text-amber-300"
