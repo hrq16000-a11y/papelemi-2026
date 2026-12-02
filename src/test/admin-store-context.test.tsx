@@ -11,14 +11,14 @@ import {
 } from "@/emp-orio/contexts/AdminStoreContext";
 
 const papeLemi: AdminStoreOption = {
-  ref: createAdminStoreRef("papelemi"),
+  ref: createAdminStoreRef("00000000-0000-4000-8000-000000000001"),
   name: "PapeLemi",
   logoUrl: null,
   permissions: { products: true, orders: true },
 };
 
 const emporio: AdminStoreOption = {
-  ref: createAdminStoreRef("emporio-lele-cute"),
+  ref: createAdminStoreRef("00000000-0000-4000-8000-000000000002"),
   name: "Empório Lele Cute",
   logoUrl: null,
   permissions: { products: true, orders: false },

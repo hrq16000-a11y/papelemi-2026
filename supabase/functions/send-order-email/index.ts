@@ -1,15 +1,18 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
-import { createEngineClient as createClient} from "../_shared/createEngineClient.ts";
+import { createClient as createPublicClient } from "npm:@supabase/supabase-js@2";
+import { createEngineClient } from "../_shared/createEngineClient.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { buildStatusEmailData } from "../_shared/order-status-email.ts";
 
 const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
 
-const supabaseAdmin = createClient(
-  Deno.env.get("SUPABASE_URL") ?? "",
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-);
+const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const supabaseAdmin = createEngineClient(supabaseUrl, serviceRoleKey);
+const supabasePublic = createPublicClient(supabaseUrl, serviceRoleKey, {
+  db: { schema: "public" },
+});
 
 // --- Simple in-memory per-IP rate limiter (best-effort, per warm instance) ---
 const rateBucket = new Map<string, { count: number; reset: number }>();
@@ -34,6 +37,7 @@ function clientIp(req: Request): string {
 function isValidEmail(s: unknown): s is string {
   return typeof s === "string" && s.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 }
+const STORE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 interface OrderItem {
   name: string;
@@ -447,6 +451,7 @@ function generateQuoteEmailHtml(data: QuoteRequest): string {
 // Status update email
 interface StatusUpdateRequest {
   type: 'status_update';
+  storeId?: string;
   orderCode: string;
   customerEmail: string;
   customerName: string;
@@ -576,10 +581,31 @@ const handler = async (req: Request): Promise<Response> => {
           status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const { data: roles, error: roleError } = await supabaseAdmin
-        .from("user_roles").select("role").eq("user_id", userId);
-      if (roleError || !roles?.some((role) => role.role === "admin")) {
-        return new Response(JSON.stringify({ success: false, error: "Administrative permission required" }), {
+      const storeId = typeof requestData.storeId === "string" ? requestData.storeId.trim() : "";
+      if (!STORE_ID_PATTERN.test(storeId)) {
+        return new Response(JSON.stringify({ success: false, error: "Invalid store context" }), {
+          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const { data: store, error: storeError } = await supabasePublic
+        .from("stores")
+        .select("id, store_key")
+        .eq("id", storeId)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (storeError || !store?.store_key) {
+        return new Response(JSON.stringify({ success: false, error: "Store not found" }), {
+          status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const { data: memberships, error: membershipError } = await supabasePublic
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", userId)
+        .eq("store_key", store.store_key)
+        .in("role", ["admin", "editor"]);
+      if (membershipError || !memberships?.length) {
+        return new Response(JSON.stringify({ success: false, error: "Store administrative permission required" }), {
           status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
@@ -595,6 +621,7 @@ const handler = async (req: Request): Promise<Response> => {
       const { data: order, error: orderError } = await supabaseAdmin
         .from("orders")
         .select("order_code, customer_email, customer_name, status, tracking_code, tracking_carrier, tracking_url")
+        .eq("store_id", storeId)
         .eq("order_code", orderCode)
         .maybeSingle();
       if (orderError || !order || !isValidEmail(order.customer_email)) {

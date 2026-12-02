@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/emp-orio/integrations/supabase/client';
@@ -39,9 +39,13 @@ import {
 } from '@/emp-orio/components/ui/dialog';
 import { useToast } from '@/emp-orio/hooks/use-toast';
 import { useUserPreference } from '@/emp-orio/hooks/useUserPreference';
+import { useAdminStore } from '@/emp-orio/contexts/AdminStoreContext';
+import { adminStoreKeys } from '@/emp-orio/lib/adminStoreQueryKeys';
+import { AdminResourceState } from '@/emp-orio/components/admin/AdminResourceState';
 
 interface Order {
   id: string;
+  store_id: string;
   order_code: string;
   customer_name: string;
   customer_email: string;
@@ -128,18 +132,40 @@ const AdminOrders = () => {
   };
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { currentStoreId: storeId, status: storeStatus } = useAdminStore();
+  const storeIdRef = useRef(storeId);
 
-  // Fetch orders
-  const { data: orders, isLoading, refetch } = useQuery({
-    queryKey: ['admin-orders', statusFilter],
+  useEffect(() => {
+    storeIdRef.current = storeId;
+  }, [storeId]);
+
+  useEffect(() => {
+    setSelectedOrder(null);
+    setOrderItems([]);
+    setTrackingDialog(null);
+  }, [storeId]);
+
+  // Fetch orders scoped to the server-confirmed active store.
+  const {
+    data: orders,
+    isLoading,
+    error: ordersError,
+    refetch,
+  } = useQuery({
+    queryKey: storeId
+      ? adminStoreKeys.orders(storeId, statusFilter)
+      : [...adminStoreKeys.root, "unselected", "orders", statusFilter],
+    enabled: storeStatus === "ready" && !!storeId,
     queryFn: async () => {
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
       let query = supabase
-        .from('orders')
-        .select('*')
-        .order('created_at', { ascending: false });
-      
-      if (statusFilter && statusFilter !== 'all') {
-        query = query.eq('status', statusFilter);
+        .from("orders")
+        .select("*")
+        .eq("store_id", storeId)
+        .order("created_at", { ascending: false });
+
+      if (statusFilter && statusFilter !== "all") {
+        query = query.eq("status", statusFilter);
       }
 
       const { data, error } = await query;
@@ -148,15 +174,17 @@ const AdminOrders = () => {
     },
   });
 
-  // Fetch order items
+  // Fetch order items only inside the same active store.
   const fetchOrderItems = async (orderId: string) => {
+    if (!storeId || storeStatus !== "ready") return [];
     const { data, error } = await supabase
-      .from('order_items')
-      .select('*')
-      .eq('order_id', orderId);
-    
+      .from("order_items")
+      .select("*")
+      .eq("store_id", storeId)
+      .eq("order_id", orderId);
+
     if (error) {
-      console.error('Error fetching order items:', error);
+      console.error("Error fetching order items:", error);
       return [];
     }
     return data as OrderItem[];
@@ -173,6 +201,7 @@ const AdminOrders = () => {
       newStatus: string;
       tracking?: { code: string; carrier?: string; url?: string };
     }) => {
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
       const update: Record<string, unknown> = { status: newStatus };
       if (newStatus === 'shipped' && tracking?.code) {
         update.tracking_code = tracking.code;
@@ -184,7 +213,7 @@ const AdminOrders = () => {
       const { error } = await supabase
         .from('orders')
         .update(update as never)
-        .eq('id', orderId);
+        .eq('store_id', storeId).eq('id', orderId);
 
       if (error) throw error;
 
@@ -194,6 +223,7 @@ const AdminOrders = () => {
         await supabase.functions.invoke('send-order-email', {
           body: {
             type: 'status_update',
+            storeId,
             orderCode: order.order_code,
             customerEmail: order.customer_email,
             customerName: order.customer_name,
@@ -211,7 +241,10 @@ const AdminOrders = () => {
       }
     },
     onSuccess: (_d, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+      if (storeId) {
+        void queryClient.invalidateQueries({ queryKey: adminStoreKeys.orders(storeId, statusFilter) });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
       toast({
         title: vars.newStatus === 'shipped' ? 'Pedido marcado como enviado' : 'Status atualizado',
         description:
@@ -233,12 +266,14 @@ const AdminOrders = () => {
   // Resend status email mutation
   const resendEmailMutation = useMutation({
     mutationFn: async (order: Order) => {
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
       // Server-side cooldown + per-admin hourly limit
       const { error: rateErr } = await (supabase as any).rpc('check_resend_email_cooldown', { _order_id: order.id });
       if (rateErr) throw rateErr;
 
       const payload: Record<string, unknown> = {
         type: 'status_update',
+        storeId,
         orderCode: order.order_code,
         customerEmail: order.customer_email,
         customerName: order.customer_name,
@@ -254,6 +289,7 @@ const AdminOrders = () => {
 
       // Audit attempt (triggered_by/email auto-filled by trigger)
       await supabase.from('tracking_email_log').insert({
+        store_id: storeId,
         order_id: order.id,
         order_code: order.order_code,
         recipient_email: order.customer_email,
@@ -282,8 +318,11 @@ const AdminOrders = () => {
   });
 
   const handleViewOrder = async (order: Order) => {
+    if (!storeId || storeStatus !== "ready") return;
+    const requestedStoreId = storeId;
     setSelectedOrder(order);
     const items = await fetchOrderItems(order.id);
+    if (storeIdRef.current !== requestedStoreId) return;
     setOrderItems(items);
     // Sync URL (?order=CODE) so the open order is shareable/refreshable.
     if (searchParams.get('order') !== order.order_code) {
@@ -297,16 +336,17 @@ const AdminOrders = () => {
   // Conservative — does nothing if the order is not found (no modal, no error).
   const orderParam = searchParams.get('order');
   useEffect(() => {
-    if (!orderParam || !orders) return;
+    if (storeStatus !== "ready" || !storeId || !orderParam || !orders) return;
     if (selectedOrder?.order_code === orderParam) return;
     const match = orders.find((o) => o.order_code === orderParam);
     if (match) handleViewOrder(match);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderParam, orders]);
+  }, [orderParam, orders, storeId, storeStatus]);
 
   // Close handler: clears selection and removes ?order= from the URL (no reload).
   const handleCloseOrder = () => {
     setSelectedOrder(null);
+    setOrderItems([]);
     if (searchParams.get('order')) {
       const next = new URLSearchParams(searchParams);
       next.delete('order');
@@ -361,6 +401,23 @@ const AdminOrders = () => {
   const formatCurrency = (value: number) => {
     return `R$ ${value.toFixed(2).replace('.', ',')}`;
   };
+
+  if (storeStatus === "unavailable") {
+    return <AdminResourceState isEmpty emptyMessage="Nenhuma loja autorizada está disponível para esta conta.">{null}</AdminResourceState>;
+  }
+  if (storeStatus === "loading" || storeStatus === "switching" || (storeStatus === "ready" && isLoading)) {
+    return <AdminResourceState loading>{null}</AdminResourceState>;
+  }
+  if (storeStatus !== "ready" || !storeId || ordersError) {
+    return (
+      <AdminResourceState
+        error={ordersError ?? new Error("Não foi possível confirmar a loja ativa.")}
+        onRetry={() => { void refetch(); }}
+      >
+        {null}
+      </AdminResourceState>
+    );
+  }
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">

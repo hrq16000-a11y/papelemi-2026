@@ -40,18 +40,23 @@ export const useAdminTags = () => {
 };
 
 export const useProductTags = (productId: string) => {
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useQuery({
-    queryKey: ['product_tags', productId],
+    queryKey: storeId
+      ? adminStoreKeys.resource(storeId, "product-tags", { productId })
+      : [...adminStoreKeys.root, "unselected", "product-tags", productId],
     queryFn: async (): Promise<string[]> => {
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
       const { data, error } = await supabase
-        .from('product_tags')
-        .select('tag_id')
-        .eq('product_id', productId);
+        .from("product_tags")
+        .select("tag_id")
+        .eq("store_id", storeId)
+        .eq("product_id", productId);
 
       if (error) throw error;
-      return data?.map(pt => pt.tag_id) || [];
+      return data?.map((pt) => pt.tag_id) || [];
     },
-    enabled: !!productId,
+    enabled: !!productId && !!storeId && status === "ready",
   });
 };
 
