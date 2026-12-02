@@ -156,10 +156,6 @@ DECLARE
 
 BEGIN
 
-    -- Backfill tenant columns without firing legacy audit/version triggers.
-    -- All tenant FKs are added and checked explicitly below.
-    PERFORM set_config('session_replication_role', 'replica', TRUE);
-
     IF array_length(v_tables, 1) <> v_expected_count THEN
         RAISE EXCEPTION
             'R14.1: lista tenant-specific inválida. Esperado %, encontrado %',
@@ -175,6 +171,27 @@ BEGIN
     IF v_store_id IS NULL THEN
         RAISE EXCEPTION 'R14.1: UUID da PapeLemi não encontrado';
     END IF;
+
+    FOREACH v_table IN ARRAY v_tables
+    LOOP
+        v_relid := to_regclass(format('papelemi_engine.%I', v_table));
+
+        IF v_relid IS NULL THEN
+            RAISE EXCEPTION
+                'R14.1: tabela tenant-specific ausente: papelemi_engine.%',
+                v_table;
+        END IF;
+    END LOOP;
+
+    -- Backfill does not need legacy audit/version side effects. Disable only
+    -- user triggers (not internal FK triggers) on the tenant tables.
+    FOREACH v_table IN ARRAY v_tables
+    LOOP
+        EXECUTE format(
+            'ALTER TABLE papelemi_engine.%I DISABLE TRIGGER USER',
+            v_table
+        );
+    END LOOP;
 
     FOREACH v_table IN ARRAY v_tables
     LOOP
@@ -322,7 +339,13 @@ BEGIN
 
     END IF;
 
-    PERFORM set_config('session_replication_role', 'origin', TRUE);
+    FOREACH v_table IN ARRAY v_tables
+    LOOP
+        EXECUTE format(
+            'ALTER TABLE papelemi_engine.%I ENABLE TRIGGER USER',
+            v_table
+        );
+    END LOOP;
 
 END;
 $$;
