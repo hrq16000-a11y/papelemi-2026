@@ -99,6 +99,8 @@ $$;
 
 REVOKE ALL ON FUNCTION papelemi_private.apply_store_scope()
     FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION papelemi_private.apply_store_scope()
+    TO authenticated, service_role;
 
 DO $$
 DECLARE

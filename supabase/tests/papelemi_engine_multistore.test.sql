@@ -671,6 +671,8 @@ BEGIN
 END;
 $$;
 
+SELECT set_config('app.current_store_id', '', TRUE);
+
 SELECT extensions.plan(18);
 
 SELECT set_config(

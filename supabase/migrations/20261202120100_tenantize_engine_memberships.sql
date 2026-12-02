@@ -29,14 +29,25 @@ BEGIN
         RAISE EXCEPTION 'R14.1: loja PapeLemi não encontrada';
     END IF;
 
-    SELECT count(*)
+    SELECT count(DISTINCT user_id)
       INTO v_admin_count
       FROM papelemi_engine.user_roles
      WHERE role::TEXT = 'admin';
 
     IF v_admin_count = 0 THEN
         RAISE NOTICE
-            'R14.1: replay local sem usuário admin; nenhuma identidade sintética será criada. A atribuição de Platform Admin exige identidade real.';
+            'R14.1: replay local sem usuário admin; nenhuma identidade sintética será criada.';
+    ELSIF v_admin_count = 1 THEN
+        -- Bootstrap seguro: no ambiente atual há um único administrador real.
+        -- Ele passa a ser Platform Admin para administrar as lojas futuras.
+        INSERT INTO papelemi_private.platform_admins (user_id)
+        SELECT DISTINCT user_id
+          FROM papelemi_engine.user_roles
+         WHERE role::TEXT = 'admin'
+        ON CONFLICT (user_id) DO NOTHING;
+    ELSE
+        RAISE NOTICE
+            'R14.1: múltiplos administradores encontrados; nenhum será promovido automaticamente a Platform Admin.';
     END IF;
 
     UPDATE papelemi_engine.user_roles
