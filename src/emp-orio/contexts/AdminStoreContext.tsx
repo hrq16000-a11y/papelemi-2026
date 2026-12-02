@@ -8,7 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { clearAdminStoreCache } from "@/emp-orio/lib/adminStoreQueryKeys";
 
 /**
  * Referência opaca da loja para a camada de interface.
@@ -21,6 +22,7 @@ export interface AdminStoreOption {
   name: string;
   logoUrl: string | null;
   permissions: Readonly<Record<string, boolean>>;
+  role?: "admin" | "staff" | string;
 }
 
 export interface AdminStoreSnapshot {
@@ -40,6 +42,7 @@ export interface AdminStoreAdapter {
   switchStore(input: {
     storeRef: AdminStoreRef;
   }): Promise<AdminStoreSnapshot>;
+  clearStoreContext?(): Promise<void>;
 }
 
 export type AdminStoreStatus =
@@ -58,7 +61,7 @@ export interface AdminStoreContextValue {
   status: AdminStoreStatus;
   error: string | null;
   switchStore: (storeRef: AdminStoreRef) => Promise<void>;
-  clearStoreContext: () => void;
+  clearStoreContext: () => Promise<void>;
 }
 
 interface InternalState extends AdminStoreSnapshot {
@@ -74,14 +77,17 @@ interface AdminStoreProviderProps {
 }
 
 const PREFERENCE_PREFIX = "papelemi:admin:preferred-store:v1:";
-const ADMIN_STORE_QUERY_PREFIX = ["admin", "store"] as const;
 const EMPTY_PERMISSIONS: Readonly<Record<string, boolean>> = Object.freeze({});
 
 const AdminStoreContext = createContext<AdminStoreContextValue | null>(null);
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export function createAdminStoreRef(value: string): AdminStoreRef {
   const normalized = value.trim();
-  if (!normalized) throw new Error("A referência da loja não pode ser vazia.");
+  if (!UUID_PATTERN.test(normalized)) {
+    throw new Error("A referência da loja deve ser um UUID válido.");
+  }
   return normalized as AdminStoreRef;
 }
 
@@ -160,6 +166,7 @@ function normalizeSnapshot(input: AdminStoreSnapshot): AdminStoreSnapshot {
       name: candidate.name.trim(),
       logoUrl: typeof candidate.logoUrl === "string" ? candidate.logoUrl : null,
       permissions,
+      role: candidate.role,
     };
   });
 
@@ -174,14 +181,6 @@ function normalizeSnapshot(input: AdminStoreSnapshot): AdminStoreSnapshot {
   };
 }
 
-async function clearAdminStoreQueries(queryClient: QueryClient) {
-  try {
-    await queryClient.cancelQueries({ queryKey: ADMIN_STORE_QUERY_PREFIX });
-  } catch {
-    // A remoção do cache deve acontecer mesmo se o cancelamento de uma query falhar.
-  }
-  queryClient.removeQueries({ queryKey: ADMIN_STORE_QUERY_PREFIX });
-}
 
 export function AdminStoreProvider({
   children,
@@ -203,7 +202,7 @@ export function AdminStoreProvider({
 
     if (previousUserId && previousUserId !== userId) {
       removePreferredStore(previousUserId);
-      void clearAdminStoreQueries(queryClient);
+      void clearAdminStoreCache(queryClient);
     }
     previousUserIdRef.current = userId;
 
@@ -258,12 +257,17 @@ export function AdminStoreProvider({
     };
   }, [adapter, queryClient, userId]);
 
-  const clearStoreContext = useCallback(() => {
+  const clearStoreContext = useCallback(async () => {
     switchingRef.current = false;
     if (userId) removePreferredStore(userId);
-    void clearAdminStoreQueries(queryClient);
+    await clearAdminStoreCache(queryClient);
+    try {
+      await adapter?.clearStoreContext?.();
+    } catch {
+      // Logout must still clear the local context if the server cleanup is unavailable.
+    }
     setState(makeState(userId, "unavailable"));
-  }, [queryClient, userId]);
+  }, [adapter, queryClient, userId]);
 
   const switchStore = useCallback(
     async (storeRef: AdminStoreRef) => {
@@ -293,7 +297,7 @@ export function AdminStoreProvider({
 
       let adapterReturned = false;
       try {
-        await queryClient.cancelQueries({ queryKey: ADMIN_STORE_QUERY_PREFIX });
+        await clearAdminStoreCache(queryClient);
         const rawSnapshot = await adapter.switchStore({ storeRef });
         adapterReturned = true;
         const snapshot = normalizeSnapshot(rawSnapshot);
@@ -302,17 +306,16 @@ export function AdminStoreProvider({
           throw new Error("A troca não foi confirmada pelo adaptador.");
         }
 
-        await clearAdminStoreQueries(queryClient);
+        await clearAdminStoreCache(queryClient);
         writePreferredStore(userId, storeRef);
         setState(makeState(userId, "ready", snapshot.stores, snapshot.activeStore));
       } catch {
-        setState({
-          ...current,
-          status: adapterReturned ? "error" : "ready",
-          error: adapterReturned
-            ? "A resposta da troca não pôde ser validada. Recarregue o contexto antes de continuar."
-            : "Não foi possível alternar de loja. A loja atual foi mantida.",
-        });
+        await clearAdminStoreCache(queryClient);
+        setState(
+          adapterReturned
+            ? makeState(userId, "error", [], null, "A resposta da troca não pôde ser validada. Recarregue o contexto antes de continuar.")
+            : { ...current, status: "ready", error: "Não foi possível alternar de loja. A loja atual foi mantida." },
+        );
       } finally {
         switchingRef.current = false;
       }

@@ -2,6 +2,7 @@ import logoImg from "@/emp-orio/assets/papelemi-mark.svg";
 import { useEffect, useState } from 'react';
 import { useNavigate, Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/emp-orio/hooks/useAuth';
+import { adminStoreAdapter } from '@/emp-orio/lib/adminStoreAdapter';
 import { AdminStoreProvider, useAdminStore, type AdminStoreAdapter } from '@/emp-orio/contexts/AdminStoreContext';
 import AdminStoreSwitcher from '@/emp-orio/components/admin/AdminStoreSwitcher';
 import { Button } from '@/emp-orio/components/ui/button';
@@ -313,7 +314,7 @@ const AdminLayoutShell = ({ auth }: { auth: AdminLayoutAuth }) => {
   }, [location.pathname]);
 
   const handleSignOut = async () => {
-    clearStoreContext();
+    await clearStoreContext();
     await signOut();
     navigate('/admin/login');
   };
@@ -440,7 +441,7 @@ const AdminLayoutShell = ({ auth }: { auth: AdminLayoutAuth }) => {
 const AdminLayout = ({ storeAdapter }: { storeAdapter?: AdminStoreAdapter } = {}) => {
   const auth = useAuth();
   return (
-    <AdminStoreProvider userId={auth.user?.id ?? null} adapter={storeAdapter}>
+    <AdminStoreProvider userId={auth.user?.id ?? null} adapter={storeAdapter ?? adminStoreAdapter}>
       <AdminLayoutShell auth={auth} />
     </AdminStoreProvider>
   );
