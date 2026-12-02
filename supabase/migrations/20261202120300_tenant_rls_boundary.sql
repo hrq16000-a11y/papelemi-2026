@@ -325,6 +325,6 @@ BEGIN
     PERFORM set_config('session_replication_role', 'origin', TRUE);
 
 END;
-$;
+$$;
 
 COMMIT;
