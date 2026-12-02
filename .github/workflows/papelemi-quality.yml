@@ -6,6 +6,7 @@ on:
       - main
       - "feat/**"
       - "docs/db-r3-engine-preparation-20261201"
+      - "backend/**"
 
   workflow_dispatch:
 permissions:
