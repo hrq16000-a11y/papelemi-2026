@@ -1,0 +1,75 @@
+# PapeLemi — Contrato Multiloja R14.2 (Backend)
+
+**Código:** PAPELEMI-BE-R14.2-MULTISTORE-CONTRACT-20261201  
+**Preparação:** PR #33, branch `docs/db-r3-engine-preparation-20261201`  
+**Escopo:** migration versionada + contrato; sem aplicação no Supabase hospedado.
+
+## 1. Identificador canônico
+
+- `public.stores.store_key` permanece a chave legível e estável do cadastro global.
+- `public.stores.id UUID` é acrescentado como identificador canônico.
+- Todas as 142 tabelas tenant-scoped do schema `papelemi_engine` recebem `store_id UUID NOT NULL`, FK para `public.stores(id)`, índice e política de isolamento.
+- As 9 tabelas globais de identidade/governança permanecem sem `store_id`: `profiles`, `user_roles`, `user_preferences`, `internal_function_secrets`, `admin_access_requests`, `access_request_notifications`, `admin_usage_aggregates`, `profile_change_audit`, `role_promotion_audit`.
+- Os registros atuais do motor são exclusivamente PapeLemi e são backfilled para o UUID da linha `public.stores.store_key='papelemi'`. Nenhum dado da Empório é importado.
+- O default PapeLemi nas colunas `store_id` é uma ponte de compatibilidade para caminhos legados existentes; todo novo caminho multiloja deve enviar `store_id` explicitamente. O trigger de contexto rejeita o default quando a sessão está em outra loja.
+
+## 2. RPCs
+
+### `papelemi_engine.get_user_stores()`
+
+Retorna lojas ativas em que `auth.uid()` possui papel `admin` ou `editor` na tabela `public.user_roles`.
+
+Resposta:
+```ts
+type UserStore = {
+  store_id: string; // UUID
+  name: string;
+  logo_url: string | null;
+  role: "admin" | "staff";
+};
+```
+
+### `papelemi_engine.set_store_context(_store_id uuid)`
+
+Valida a associação do usuário, grava o contexto ativo por `user_id + session_id` (claim assinado pelo Supabase Auth) e devolve o snapshot da loja. Loja não autorizada gera SQLSTATE `42501`.
+
+### `papelemi_engine.clear_store_context()`
+
+Remove o contexto ativo da sessão autenticada no logout.
+
+## 3. Estratégia RLS
+
+- Não se confia em `store_id` enviado pelo browser como autorização.
+- O contexto ativo é guardado em `papelemi_private.user_store_context`, por usuário e sessão JWT.
+- `papelemi_private.current_store_id()` resolve o contexto da sessão.
+- Política RLS RESTRICTIVE em cada tabela tenant-scoped exige `has_store_access(auth.uid(), store_id)`, que valida contexto ativo e membership `admin/editor` em `public.user_roles`.
+- Trigger de guarda em INSERT/UPDATE/DELETE também compara `NEW/OLD.store_id` ao contexto ativo, inclusive para caminhos SECURITY DEFINER.
+- `store_id` é enviado pelo frontend nas queries e mutations e também compõe todas as queryKeys.
+- `set_store_context` é uma troca de contexto por sessão; não é uma permissão em si.
+- `service_role` e sessões SQL administrativas confiáveis continuam sendo caminhos privilegiados de servidor.
+- A migration adapta os RPCs críticos de produtos, timeline/perfil de clientes, cooldown de e-mail, peso padrão, segurança de catálogo e retry de mídia para respeitar o contexto. A auditoria integral dos demais caminhos `SECURITY DEFINER` continua sendo gate obrigatório antes de produção e antes de habilitar todos os módulos em lojas adicionais.
+- As chaves naturais de catálogo, configurações, SEO, frete e conteúdo passam a ser compostas por `store_id` quando identificadas no contrato, permitindo slugs/códigos iguais em lojas diferentes.
+
+## 4. Diferenciar vazio e permissão
+
+- A lista `get_user_stores()` confirma quais lojas estão autorizadas.
+- `set_store_context` falha com `42501` quando o usuário não tem acesso.
+- Depois de contexto confirmado, zero linhas em consulta de recurso significa estado vazio daquela loja.
+- Erros `42501/403` devem ser tratados como permissão/contexto negado; nunca converter em lista vazia silenciosamente.
+
+## 5. Testes locais previstos
+
+- Replay de migrations no Supabase local, sem seed de negócio.
+- Usuário A associado apenas à loja A: consulta explícita da loja B retorna zero linhas.
+- Usuário A não consegue ativar loja B (`42501`).
+- Usuário B associado à loja B consegue ativá-la e consultar somente seus registros.
+- INSERT/UPDATE/DELETE com store_id diferente do contexto falha.
+- Testar a view `customer_overview` com RLS do invocador.
+- Testar RPCs SECURITY DEFINER que leem/escrevem dados comerciais.
+
+## 6. Limites desta preparação
+
+- Nenhuma migration foi aplicada ao Supabase hospedado.
+- O migration backfill usa a loja PapeLemi existente.
+- A unicidade de slugs/códigos globais e a auditoria integral dos 88 RPCs SECURITY DEFINER precisam ser concluídas antes de habilitar novas lojas para todos os módulos. Os endpoints R14.2 principais serão adaptados para usar contexto ativo e store_id.
+- A existência do arquivo de migration e o CI local não equivalem a aplicação em produção.

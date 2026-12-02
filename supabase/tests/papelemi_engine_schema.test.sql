@@ -2,9 +2,9 @@ BEGIN;
 SELECT plan(42);
 SELECT ok(to_regnamespace('papelemi_engine') IS NOT NULL, 'isolated Emporio engine schema exists');
 SELECT is((SELECT count(*)::int FROM pg_tables WHERE schemaname='papelemi_engine' AND tablename <> 'shipping_quote_rate_limits'), 150, 'all 150 Supabase + Drizzle source tables are present, excluding the PapeLemi rate-limit table');
-SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='papelemi_engine' AND p.prokind='f' AND p.proname NOT IN ('sync_papelemi_admin_roles', 'consume_shipping_quote_rate_limit')), 88, 'all 88 source functions are present, excluding PapeLemi bootstrap and rate-limit helpers');
+SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='papelemi_engine' AND p.prokind='f' AND p.proname NOT IN ('sync_papelemi_admin_roles', 'consume_shipping_quote_rate_limit')), 91, 'all 91 source and multistore functions are present, excluding PapeLemi bootstrap and rate-limit helpers');
 SELECT is((SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='papelemi_engine' AND NOT t.tgisinternal), 95, 'all 95 source triggers are present');
-SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname='papelemi_engine'), 246, 'all 246 engine RLS policies are present');
+SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname='papelemi_engine'), 388, 'all 388 source and store-isolation RLS policies are present');
 SELECT is((SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='papelemi_engine' AND c.relkind='r' AND c.relrowsecurity), 151, 'RLS is enabled on all 150 source tables plus the PapeLemi rate-limit table');
 SELECT is((SELECT count(*)::int FROM pg_views WHERE schemaname='papelemi_engine'), 4, 'all 4 source views are present');
 SELECT is((
