@@ -1116,48 +1116,6 @@ BEGIN
 END $$;
 
 
-ALTER FUNCTION "papelemi_engine"."sync_product_slugs_from_products"() OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "papelemi_engine"."track_heartbeat"("_visitor_id" "text", "_pageview_id" "uuid", "_delta_seconds" integer, "_scroll_depth" integer) RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_delta  int := greatest(0, least(coalesce(_delta_seconds, 0), 3600));
-  v_scroll int := CASE
-    WHEN _scroll_depth IS NULL THEN NULL
-    ELSE greatest(0, least(_scroll_depth, 100))
-  END;
-  v_pv_id  uuid := _pageview_id;
-BEGIN
-  IF _visitor_id IS NULL OR length(_visitor_id) = 0 THEN
-    RAISE EXCEPTION 'invalid_visitor_id';
-  END IF;
-  IF v_delta = 0 THEN RETURN; END IF;
-
-  IF v_pv_id IS NULL THEN
-    SELECT id INTO v_pv_id
-      FROM papelemi_engine.visitor_pageviews
-     WHERE visitor_id = _visitor_id
-     ORDER BY viewed_at DESC
-     LIMIT 1;
-  END IF;
-
-  IF v_pv_id IS NOT NULL THEN
-    UPDATE papelemi_engine.visitor_pageviews
-       SET time_on_page_seconds = least(time_on_page_seconds + v_delta, 86400),
-           scroll_depth_pct     = greatest(coalesce(scroll_depth_pct, 0), coalesce(v_scroll, 0))
-     WHERE id = v_pv_id;
-  END IF;
-
-  UPDATE papelemi_engine.visitors
-     SET total_time_seconds = total_time_seconds + v_delta,
-         last_seen_at       = now()
-   WHERE visitor_id = _visitor_id;
-END;
-$$;
-
 CREATE OR REPLACE FUNCTION "papelemi_engine"."auto_create_redirect_on_slug_change"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
