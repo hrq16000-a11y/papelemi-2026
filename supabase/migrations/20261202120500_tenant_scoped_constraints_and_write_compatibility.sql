@@ -358,6 +358,12 @@ BEGIN
 END;
 $$;
 
+ALTER TABLE papelemi_engine.shipping_quote_rate_limits
+    DROP CONSTRAINT IF EXISTS shipping_quote_rate_limits_pkey;
+ALTER TABLE papelemi_engine.shipping_quote_rate_limits
+    ADD CONSTRAINT shipping_quote_rate_limits_pkey
+    PRIMARY KEY (store_id, ip_hash, window_start);
+
 -- Índices únicos que não são constraints também precisam incluir store_id.
 DROP INDEX IF EXISTS papelemi_engine.admin_access_requests_one_pending;
 CREATE UNIQUE INDEX admin_access_requests_one_pending
@@ -1758,5 +1764,299 @@ BEGIN
   );
 END;
 $function$
+
+CREATE OR REPLACE FUNCTION papelemi_engine.approve_catalog_security(
+    _scan_id UUID,
+    _reason TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = papelemi_engine, papelemi_private, pg_catalog, public, auth, pg_temp
+AS $
+DECLARE
+    v_user_id UUID := auth.uid();
+    v_store_id UUID;
+BEGIN
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'Admin access required' USING ERRCODE = '42501';
+    END IF;
+
+    v_store_id := papelemi_private.resolve_request_store_id(NULL);
+    PERFORM set_config('app.current_store_id', v_store_id::TEXT, TRUE);
+
+    IF NOT papelemi_private.has_store_role(v_user_id, 'admin', v_store_id) THEN
+        RAISE EXCEPTION 'Admin access required' USING ERRCODE = '42501';
+    END IF;
+
+    IF _reason IS NULL OR length(btrim(_reason)) < 10 THEN
+        RAISE EXCEPTION 'Provide a detailed approval reason';
+    END IF;
+
+    IF _scan_id IS NULL
+       OR _scan_id IS DISTINCT FROM papelemi_engine.unresolved_catalog_security_scan() THEN
+        RAISE EXCEPTION 'Blocking scan changed, refresh first';
+    END IF;
+
+    INSERT INTO papelemi_engine.catalog_security_approvals (
+        store_id, scan_id, approved_by, reason
+    )
+    VALUES (v_store_id, _scan_id, v_user_id, btrim(_reason))
+    ON CONFLICT (store_id, scan_id) DO NOTHING;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION papelemi_engine.rebuild_media_inventory_internal()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = papelemi_engine, pg_catalog, public, storage, pg_temp
+AS $
+DECLARE
+    v_base TEXT := 'https://gpdpfoxpbferjwbppcmb.supabase.co/storage/v1/object/public/';
+    v_active INTEGER;
+    v_archived INTEGER;
+    v_missing INTEGER;
+    v_total INTEGER;
+BEGIN
+    CREATE TEMP TABLE _refs ON COMMIT DROP AS
+    WITH refs AS (
+        SELECT p.store_id, 'product'::TEXT et, p.id::TEXT eid, 'images'::TEXT fld, img AS url
+          FROM papelemi_engine.products p, unnest(p.images) img
+         WHERE img IS NOT NULL
+        UNION ALL
+        SELECT o.store_id, 'occasion', o.id::TEXT, 'image_url', o.image_url
+          FROM papelemi_engine.occasions o WHERE o.image_url IS NOT NULL
+        UNION ALL
+        SELECT c.store_id, 'category', c.id::TEXT, 'image_url', c.image_url
+          FROM papelemi_engine.categories c WHERE c.image_url IS NOT NULL
+        UNION ALL
+        SELECT h.store_id, 'hero_slide', h.id::TEXT, 'image_url', h.image_url
+          FROM papelemi_engine.hero_slides h WHERE h.image_url IS NOT NULL
+        UNION ALL
+        SELECT h.store_id, 'hero_slide', h.id::TEXT, 'image_desktop_url', h.image_desktop_url
+          FROM papelemi_engine.hero_slides h WHERE h.image_desktop_url IS NOT NULL
+        UNION ALL
+        SELECT h.store_id, 'hero_slide', h.id::TEXT, 'image_mobile_url', h.image_mobile_url
+          FROM papelemi_engine.hero_slides h WHERE h.image_mobile_url IS NOT NULL
+        UNION ALL
+        SELECT k.store_id, 'kit', k.id::TEXT, 'image_url', k.image_url
+          FROM papelemi_engine.kits k WHERE k.image_url IS NOT NULL
+        UNION ALL
+        SELECT s.store_id, 'segment', s.id::TEXT, 'image_url', s.image_url
+          FROM papelemi_engine.segments s WHERE s.image_url IS NOT NULL
+        UNION ALL
+        SELECT cl.store_id, 'collection', cl.id::TEXT, 'image_url', cl.image_url
+          FROM papelemi_engine.collections cl WHERE cl.image_url IS NOT NULL
+        UNION ALL
+        SELECT hb.store_id, 'homepage_block', hb.id::TEXT, 'image_url', hb.image_url
+          FROM papelemi_engine.homepage_blocks hb WHERE hb.image_url IS NOT NULL
+        UNION ALL
+        SELECT bp.store_id, 'blog_post', bp.id::TEXT, 'cover_image', bp.cover_image
+          FROM papelemi_engine.blog_posts bp WHERE bp.cover_image IS NOT NULL
+        UNION ALL
+        SELECT th.store_id, 'theme_hub', th.id::TEXT, 'hero_image_url', th.hero_image_url
+          FROM papelemi_engine.theme_hubs th WHERE th.hero_image_url IS NOT NULL
+        UNION ALL
+        SELECT pr.store_id, 'product_review', pr.id::TEXT, 'images', img
+          FROM papelemi_engine.product_reviews pr, unnest(pr.images) img
+         WHERE img IS NOT NULL
+    )
+    SELECT
+        store_id,
+        et,
+        eid,
+        fld,
+        url,
+        (regexp_match(url, '/storage/v1/object/(?:public|sign)/([^/?]+)/([^?]+)'))[1] AS bucket,
+        (regexp_match(url, '/storage/v1/object/(?:public|sign)/([^/?]+)/([^?]+)'))[2] AS path
+    FROM refs
+    WHERE url ~ '/storage/v1/object/';
+
+    INSERT INTO papelemi_engine.media_assets AS m (
+        store_id, img_ref, bucket, storage_path, public_url, content_type, size_bytes,
+        entity_type, entity_id, field, ref_count, source, status, last_verified_at
+    )
+    SELECT
+        r.store_id,
+        papelemi_engine.gen_img_ref(COALESCE(r.et, 'file'), o.name),
+        o.bucket_id,
+        o.name,
+        v_base || o.bucket_id || '/' || o.name,
+        o.metadata->>'mimetype',
+        NULLIF(o.metadata->>'size', '')::BIGINT,
+        r.et,
+        r.eid,
+        r.fld,
+        COALESCE(r.cnt, 0),
+        'storage',
+        CASE WHEN r.et IS NOT NULL THEN 'active' ELSE 'archived' END,
+        now()
+    FROM storage.objects o
+    LEFT JOIN LATERAL (
+        SELECT
+            rr.store_id,
+            min(rr.et) AS et,
+            min(rr.eid) AS eid,
+            min(rr.fld) AS fld,
+            count(*)::INTEGER AS cnt
+        FROM _refs rr
+        WHERE rr.bucket = o.bucket_id
+          AND rr.path = o.name
+        GROUP BY rr.store_id
+
+        UNION ALL
+
+        SELECT
+            (SELECT id FROM public.stores WHERE store_key = 'papelemi'),
+            NULL::TEXT,
+            NULL::TEXT,
+            NULL::TEXT,
+            0::INTEGER
+        WHERE NOT EXISTS (
+            SELECT 1 FROM _refs rr
+             WHERE rr.bucket = o.bucket_id
+               AND rr.path = o.name
+        )
+    ) r ON TRUE
+    WHERE o.name IS NOT NULL
+      AND o.name <> ''
+    ON CONFLICT (store_id, bucket, storage_path) DO UPDATE
+       SET public_url = EXCLUDED.public_url,
+           content_type = EXCLUDED.content_type,
+           size_bytes = EXCLUDED.size_bytes,
+           entity_type = COALESCE(EXCLUDED.entity_type, m.entity_type),
+           entity_id = COALESCE(EXCLUDED.entity_id, m.entity_id),
+           field = COALESCE(EXCLUDED.field, m.field),
+           ref_count = EXCLUDED.ref_count,
+           source = 'storage',
+           status = CASE WHEN EXCLUDED.entity_type IS NOT NULL THEN 'active' ELSE 'archived' END,
+           last_verified_at = now(),
+           updated_at = now();
+
+    INSERT INTO papelemi_engine.media_assets AS m (
+        store_id, img_ref, bucket, storage_path, public_url,
+        entity_type, entity_id, field, source, status, last_verified_at
+    )
+    SELECT DISTINCT ON (r.store_id, r.bucket, r.path)
+        r.store_id,
+        papelemi_engine.gen_img_ref(COALESCE(r.et, 'file'), r.path),
+        r.bucket,
+        r.path,
+        r.url,
+        r.et,
+        r.eid,
+        r.fld,
+        'storage',
+        'missing',
+        now()
+    FROM _refs r
+    LEFT JOIN storage.objects o
+      ON o.bucket_id = r.bucket
+     AND o.name = r.path
+    WHERE o.id IS NULL
+      AND r.bucket IS NOT NULL
+    ORDER BY r.store_id, r.bucket, r.path
+    ON CONFLICT (store_id, bucket, storage_path) DO UPDATE
+       SET status = 'missing',
+           last_verified_at = now(),
+           updated_at = now();
+
+    SELECT
+        count(*) FILTER (WHERE status = 'active'),
+        count(*) FILTER (WHERE status = 'archived'),
+        count(*) FILTER (WHERE status = 'missing'),
+        count(*)
+    INTO v_active, v_archived, v_missing, v_total
+    FROM papelemi_engine.media_assets;
+
+    RETURN jsonb_build_object(
+        'ok', TRUE,
+        'total', v_total,
+        'active', v_active,
+        'archived', v_archived,
+        'missing', v_missing,
+        'ran_at', now()
+    );
+END;
+$;
+
+CREATE OR REPLACE FUNCTION papelemi_engine.consume_shipping_quote_rate_limit_for_store(
+    _store_id UUID,
+    _ip_hash TEXT,
+    _window_start TIMESTAMPTZ,
+    _limit INTEGER DEFAULT 20
+)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = papelemi_engine, papelemi_private, pg_catalog, public, auth, pg_temp
+AS $
+DECLARE
+    v_count INTEGER;
+    v_store_id UUID;
+BEGIN
+    v_store_id := papelemi_private.resolve_request_store_id(_store_id);
+    PERFORM set_config('app.current_store_id', v_store_id::TEXT, TRUE);
+
+    IF _ip_hash IS NULL OR _ip_hash !~ '^[0-9a-f]{64}
+ THEN
+        RAISE EXCEPTION 'Invalid rate-limit fingerprint';
+    END IF;
+
+    IF _window_start IS NULL THEN
+        _window_start := date_trunc('minute', now());
+    ELSE
+        _window_start := date_trunc('minute', _window_start);
+    END IF;
+
+    IF _limit IS NULL OR _limit < 1 OR _limit > 1000 THEN
+        _limit := 20;
+    END IF;
+
+    INSERT INTO papelemi_engine.shipping_quote_rate_limits (
+        store_id, ip_hash, window_start, request_count
+    )
+    VALUES (v_store_id, _ip_hash, _window_start, 1)
+    ON CONFLICT (store_id, ip_hash, window_start)
+    DO UPDATE SET request_count =
+        papelemi_engine.shipping_quote_rate_limits.request_count + 1
+    RETURNING request_count INTO v_count;
+
+    RETURN v_count;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION papelemi_engine.consume_shipping_quote_rate_limit(
+    _ip_hash TEXT,
+    _window_start TIMESTAMPTZ,
+    _limit INTEGER DEFAULT 20
+)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = papelemi_engine, papelemi_private, pg_catalog, public, auth, pg_temp
+AS $
+BEGIN
+    RETURN papelemi_engine.consume_shipping_quote_rate_limit_for_store(
+        NULL, _ip_hash, _window_start, _limit
+    );
+END;
+$;
+
+REVOKE ALL ON FUNCTION
+    papelemi_engine.consume_shipping_quote_rate_limit_for_store(UUID, TEXT, TIMESTAMPTZ, INTEGER)
+    FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION
+    papelemi_engine.consume_shipping_quote_rate_limit_for_store(UUID, TEXT, TIMESTAMPTZ, INTEGER)
+    TO service_role;
+
+REVOKE ALL ON FUNCTION
+    papelemi_engine.consume_shipping_quote_rate_limit(TEXT, TIMESTAMPTZ, INTEGER)
+    FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION
+    papelemi_engine.consume_shipping_quote_rate_limit(TEXT, TIMESTAMPTZ, INTEGER)
+    TO service_role;
+
 
 COMMIT;
