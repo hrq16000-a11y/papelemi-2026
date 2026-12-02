@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "feat/**"
+      - "docs/db-r3-engine-preparation-20261201"
 
   workflow_dispatch:
 permissions:
@@ -29,6 +30,11 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Validate pending telemetry compatibility patch (no source mutation)
+        if: github.ref == 'refs/heads/docs/db-r3-engine-preparation-20261201'
+        run: |
+          git apply --check docs/operations/db-r3-preparation/04-telemetry-disabled.patch
+          git diff --check
       - name: Validate isolated Emporio engine migration
         run: node scripts/emp-orio/validate-papelemi-engine-migration.mjs
 
@@ -80,12 +86,25 @@ jobs:
           sudo systemctl start docker || sudo service docker start
           docker info
 
+      - name: Prepare DB-R3 local contract tests
+        if: github.ref == 'refs/heads/docs/db-r3-engine-preparation-20261201'
+        run: |
+          cp docs/operations/db-r3-preparation/05-security-contract.test.sql supabase/tests/db_r3_security_contract.test.sql
+          git diff --check
+
       - name: Start isolated local Supabase
         run: supabase start
       - name: Replay versioned migrations without seed data
         run: supabase db reset --local --no-seed --yes
       - name: Run database contract tests
         run: supabase test db
+
+      - name: Verify final local Data API config (local CI only)
+        if: github.ref == 'refs/heads/docs/db-r3-engine-preparation-20261201'
+        run: |
+          grep -F 'schemas = ["public", "graphql_public", "papelemi_engine"]' supabase/config.toml
+          supabase status
+
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup || true
