@@ -44,10 +44,15 @@ ON CONFLICT DO NOTHING;
 SET LOCAL ROLE service_role;
 SET LOCAL request.jwt.claim.role = 'service_role';
 SET LOCAL request.jwt.claims = '{"role":"service_role","is_anonymous":false}';
-INSERT INTO papelemi_engine.products (id,store_id,name,slug,price,external_ref,is_active)
+INSERT INTO papelemi_engine.categories (id,store_id,name,slug,external_ref)
 VALUES
- ('00000000-0000-4000-8000-0000000000c1',(SELECT id FROM public.stores WHERE store_key='papelemi'),'Store A Fixture','qa-shared-slug',1,'qa-shared-ref',true),
- ('00000000-0000-4000-8000-0000000000d2',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),'Store B Fixture','qa-shared-slug',1,'qa-shared-ref',true);
+ ('00000000-0000-4000-8000-0000000000f1',(SELECT id FROM public.stores WHERE store_key='papelemi'),'QA Store A Category','qa-shared-category','qa:category:a'),
+ ('00000000-0000-4000-8000-0000000000f2',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),'QA Store B Category','qa-shared-category','qa:category:b');
+
+INSERT INTO papelemi_engine.products (id,store_id,category_id,name,slug,price,external_ref,is_active)
+VALUES
+ ('00000000-0000-4000-8000-0000000000c1',(SELECT id FROM public.stores WHERE store_key='papelemi'),'00000000-0000-4000-8000-0000000000f1','Store A Fixture','qa-shared-slug',1,'qa-shared-ref',true),
+ ('00000000-0000-4000-8000-0000000000d2',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),'00000000-0000-4000-8000-0000000000f2','Store B Fixture','qa-shared-slug',1,'qa-shared-ref',true);
 RESET ROLE;
 
 SET LOCAL ROLE authenticated;

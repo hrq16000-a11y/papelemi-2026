@@ -67,7 +67,13 @@ Remove o contexto ativo da sessão autenticada no logout.
 - Testar a view `customer_overview` com RLS do invocador.
 - Testar RPCs SECURITY DEFINER que leem/escrevem dados comerciais.
 
-## 6. Limites desta preparação
+## 6. Compatibilidade de clientes autenticados
+
+Para não interromper as contas de clientes existentes da PapeLemi, sessões autenticadas que não possuem papel administrativo/editor continuam com contexto implícito apenas para a loja legada `papelemi`. As políticas permissivas originais continuam limitando cada recurso (por exemplo, pedidos e chamados ao próprio usuário). Usuários com papel administrativo/editor não recebem esse fallback: precisam de membership em `public.user_roles` e contexto explícito via `set_store_context`.
+
+Esse fallback é deliberadamente restrito ao store_key `papelemi`. Antes de habilitar clientes autenticados da Empório ou de outras lojas, será necessário definir e validar o vínculo cliente↔loja e o contexto público dessas sessões. Ele não autoriza leitura de dados privados de outras lojas.
+
+## 7. Limites desta preparação
 
 - Nenhuma migration foi aplicada ao Supabase hospedado.
 - O migration backfill usa a loja PapeLemi existente.

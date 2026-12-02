@@ -49,7 +49,7 @@ SELECT ok(NOT EXISTS (
       'promote_user_to_admin','rebuild_media_inventory','refresh_admin_audit_timeline',
       'reject_admin_request','retry_image_processing_job','revert_product_version',
       'save_product_full','set_user_role','update_user_profile','users_source_counts',
-      'request_admin_access'
+      'request_admin_access','get_user_stores','set_store_context','clear_store_context'
     )
 ), 'authenticated can execute only reviewed SECURITY DEFINER RPCs');
 SELECT ok(NOT has_function_privilege('authenticated','papelemi_engine.cleanup_pdp_badge_events()','EXECUTE'), 'cleanup is not a browser RPC');
@@ -87,6 +87,9 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO papelemi_engine.user_roles(user_id,role)
 VALUES ('00000000-0000-4000-8000-0000000000a1','admin') ON CONFLICT DO NOTHING;
+INSERT INTO public.user_roles(store_key,user_id,role)
+VALUES ('papelemi','00000000-0000-4000-8000-0000000000a1','admin')
+ON CONFLICT DO NOTHING;
 INSERT INTO papelemi_engine.user_preferences(user_id,key,value)
 VALUES
  ('00000000-0000-4000-8000-0000000000a1','db-r3-fixture','{"owner":"admin"}'),
@@ -119,7 +122,8 @@ SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-0000000000a1';
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated","is_anonymous":true}';
 SELECT ok(NOT papelemi_engine.has_role('00000000-0000-4000-8000-0000000000a1','admin'), 'anonymous Auth session fails even with authenticated Postgres role');
 
-SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated","is_anonymous":false}';
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated","session_id":"00000000-0000-4000-8000-0000000000a3","is_anonymous":false}';
+SELECT * FROM papelemi_engine.set_store_context((SELECT id FROM public.stores WHERE store_key='papelemi'));
 SELECT ok(papelemi_engine.has_role('00000000-0000-4000-8000-0000000000a1','admin'), 'owner can verify own admin role');
 SELECT ok((SELECT count(*) FROM papelemi_engine.products) > 0, 'authenticated admin can load seeded catalog');
 
