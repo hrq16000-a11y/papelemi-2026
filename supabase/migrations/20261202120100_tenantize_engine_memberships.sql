@@ -35,8 +35,8 @@ BEGIN
      WHERE role::TEXT = 'admin';
 
     IF v_admin_count = 0 THEN
-        RAISE EXCEPTION
-            'R14.1: administrador existente da PapeLemi não encontrado';
+        RAISE NOTICE
+            'R14.1: replay local sem usuário admin; nenhuma identidade sintética será criada. A atribuição de Platform Admin exige identidade real.';
     END IF;
 
     UPDATE papelemi_engine.user_roles
