@@ -260,13 +260,15 @@ export function AdminStoreProvider({
   const clearStoreContext = useCallback(async () => {
     switchingRef.current = false;
     if (userId) removePreferredStore(userId);
+    // Remove the active tenant from the UI immediately; server cleanup must not
+    // leave the previous store visible while the network request is pending.
+    setState(makeState(userId, "unavailable"));
     await clearAdminStoreCache(queryClient);
     try {
       await adapter?.clearStoreContext?.();
     } catch {
       // Logout must still clear the local context if the server cleanup is unavailable.
     }
-    setState(makeState(userId, "unavailable"));
   }, [adapter, queryClient, userId]);
 
   const switchStore = useCallback(
