@@ -1,6 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { Resend } from "https://esm.sh/resend@2.0.0";
-import { createClient as createPublicClient } from "npm:@supabase/supabase-js@2";
 import { createEngineClient } from "../_shared/createEngineClient.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { buildStatusEmailData } from "../_shared/order-status-email.ts";
@@ -10,9 +9,6 @@ const resend = new Resend(Deno.env.get("RESEND_API_KEY"));
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const supabaseAdmin = createEngineClient(supabaseUrl, serviceRoleKey);
-const supabasePublic = createPublicClient(supabaseUrl, serviceRoleKey, {
-  db: { schema: "public" },
-});
 
 // --- Simple in-memory per-IP rate limiter (best-effort, per warm instance) ---
 const rateBucket = new Map<string, { count: number; reset: number }>();
@@ -587,24 +583,21 @@ const handler = async (req: Request): Promise<Response> => {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const { data: store, error: storeError } = await supabasePublic
-        .from("stores")
-        .select("id, store_key")
-        .eq("id", storeId)
-        .eq("is_active", true)
-        .maybeSingle();
-      if (storeError || !store?.store_key) {
-        return new Response(JSON.stringify({ success: false, error: "Store not found" }), {
-          status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
+      if (!anonKey) {
+        return new Response(JSON.stringify({ success: false, error: "Store authorization unavailable" }), {
+          status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const { data: memberships, error: membershipError } = await supabasePublic
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", userId)
-        .eq("store_key", store.store_key)
-        .in("role", ["admin", "editor"]);
-      if (membershipError || !memberships?.length) {
+      const supabaseUser = createEngineClient(supabaseUrl, anonKey, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+      });
+      const { data: userStores, error: storeAccessError } = await supabaseUser.rpc("get_user_stores");
+      const hasStoreAccess = Array.isArray(userStores) && userStores.some(
+        (entry: { store_id?: string; role?: string }) =>
+          entry.store_id === storeId && (entry.role === "admin" || entry.role === "staff"),
+      );
+      if (storeAccessError || !hasStoreAccess) {
         return new Response(JSON.stringify({ success: false, error: "Store administrative permission required" }), {
           status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
