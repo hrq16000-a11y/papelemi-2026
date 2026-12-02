@@ -445,7 +445,6 @@ ALTER TABLE papelemi_engine.seo_gsc_snapshots DROP CONSTRAINT IF EXISTS seo_gsc_
 ALTER TABLE papelemi_engine.theme_hubs DROP CONSTRAINT IF EXISTS theme_hubs_slug_key;
 ALTER TABLE papelemi_engine.wishlist_shares DROP CONSTRAINT IF EXISTS wishlist_shares_user_id_key;
 ALTER TABLE papelemi_engine.wishlists DROP CONSTRAINT IF EXISTS wishlists_user_id_product_id_key;
-ALTER TABLE papelemi_engine.visitors DROP CONSTRAINT IF EXISTS visitors_visitor_id_key;
 ALTER TABLE papelemi_engine.shipping_quote_cache DROP CONSTRAINT IF EXISTS shipping_quote_cache_pkey;
 
 CREATE UNIQUE INDEX IF NOT EXISTS media_assets_store_bucket_path_uidx ON papelemi_engine.media_assets(store_id, bucket, storage_path);
@@ -458,7 +457,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS seo_gsc_snapshots_store_date_site_type_uidx ON
 CREATE UNIQUE INDEX IF NOT EXISTS theme_hubs_store_slug_uidx ON papelemi_engine.theme_hubs(store_id, slug);
 CREATE UNIQUE INDEX IF NOT EXISTS wishlist_shares_store_user_uidx ON papelemi_engine.wishlist_shares(store_id, user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS wishlists_store_user_product_uidx ON papelemi_engine.wishlists(store_id, user_id, product_id);
-CREATE UNIQUE INDEX IF NOT EXISTS visitors_store_visitor_uidx ON papelemi_engine.visitors(store_id, visitor_id);
 ALTER TABLE papelemi_engine.shipping_quote_cache ADD CONSTRAINT shipping_quote_cache_pkey PRIMARY KEY (store_id, cache_key);
 
 -- Composite references protect the highest-traffic commercial relationships.
