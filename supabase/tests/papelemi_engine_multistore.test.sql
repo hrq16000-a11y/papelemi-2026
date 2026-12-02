@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(31);
+SELECT plan(34);
 
 SELECT has_column('public','stores','id','store registry exposes canonical UUID');
 SELECT has_column('public','stores','logo_url','store registry exposes optional logo');
@@ -79,6 +79,22 @@ SELECT is((SELECT store_id FROM papelemi_engine.set_store_context((SELECT id FRO
           (SELECT id FROM public.stores WHERE store_key='qa-store-b'),'user B activates store B');
 SELECT is((SELECT count(*)::int FROM papelemi_engine.products WHERE store_id=(SELECT id FROM public.stores WHERE store_key='qa-store-b') AND slug='qa-shared-slug'),1,'user B reads store B product');
 SELECT is((SELECT count(*)::int FROM papelemi_engine.products WHERE store_id=(SELECT id FROM public.stores WHERE store_key='papelemi')),0,'user B cannot read store A product');
+
+SELECT throws_ok(
+  $SELECT papelemi_engine.save_product_full(jsonb_build_object(
+    'store_id',(SELECT id FROM public.stores WHERE store_key='papelemi'),
+    'product',jsonb_build_object('name','Cross Store RPC Product','slug','qa-cross-store-rpc-product','price',1,'requires_shipping',false)
+  ))$,
+  '42501','forbidden','user B cannot use a SECURITY DEFINER product RPC against store A'
+);
+SELECT lives_ok(
+  $SELECT papelemi_engine.save_product_full(jsonb_build_object(
+    'store_id',(SELECT id FROM public.stores WHERE store_key='qa-store-b'),
+    'product',jsonb_build_object('name','Store B RPC Product','slug','qa-store-b-rpc-product','price',1,'requires_shipping',false)
+  ))$,
+  'user B can use the product RPC inside active store B'
+);
+SELECT is((SELECT count(*)::int FROM papelemi_engine.products WHERE store_id=(SELECT id FROM public.stores WHERE store_key='qa-store-b') AND slug='qa-store-b-rpc-product'),1,'SECURITY DEFINER product RPC persists only within active store B');
 
 SELECT throws_ok(
   $$INSERT INTO papelemi_engine.products (id,store_id,name,slug,price,external_ref,is_active)

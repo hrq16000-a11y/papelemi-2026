@@ -86,7 +86,6 @@ AS $
     END
   );
 $;
-
 CREATE OR REPLACE FUNCTION papelemi_private.has_store_access(_user_id uuid, _store_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -106,7 +105,6 @@ AS $
       )
     );
 $;
-
 GRANT USAGE ON SCHEMA papelemi_private TO authenticated, service_role;
 REVOKE ALL ON FUNCTION papelemi_private.has_store_membership(uuid, uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION papelemi_private.current_store_id() FROM PUBLIC, anon;
