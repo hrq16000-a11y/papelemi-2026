@@ -48,6 +48,19 @@ use the editor.
 - **QA/GO:** 390/768/1440 + teclado, reduced-motion, texto longo, lista de 100+ itens, pesquisa com/sem acento, vazio, seleção/auto-preenchimento explícito, edição/retorno, abrir/fechar na origem, contexto de serviço/cidade/problema e quatro intenções aplicáveis; nenhum envio real em QA. Preservar SSR, canonical, sitemap, SEO, LCP, acessibilidade, segurança, regras comerciais e isolamento por marca.
 - **Execução:** norma permanente, não implementação estrutural automática. Inventariar os seletores/CTAs existentes, reutilizar a triagem/modal/combobox realmente compatível, integrar em micro-PR própria por projeto na futura rodada dedicada e publicar só com gates locais e confirmação. Não instalar dependências nem rodar agente/fila/Max do Lovable para esta documentação.
 
+
+
+## Funil contextual de e-commerce — PapeLemi (02/12/2026)
+
+- Contrato específico: [docs/CONTRATO_CTA_FUNIL_PAPELEMI.md](docs/CONTRATO_CTA_FUNIL_PAPELEMI.md). Aplicar aos CTAs de Home, coleções/categorias, produto, kits, personalizados, carrinho, checkout, pedido e contato.
+- O contexto é o da página e do item escolhido: produto/slug canônico, opções de personalização permitidas no catálogo, quantidade, prazo de referência e intenção de entrega/retirada. Reutilizar escolhas confirmadas; não obrigar o visitante a repetir dados nem inventar opções.
+- Catálogo publicado é lido somente pelo backend dedicado PapeLemi, via `src/lib/shop.functions.ts`, escopado por `store_key = papelemi` e `published = true`. `src/data/catalog.ts` permanece fallback/demo/referência e nunca pode ressuscitar produto ausente, não publicado ou resultado vazio. O servidor resolve produto e limites de personalização.
+- Carrinho e checkout seguem o fluxo já existente: validar novamente itens/preços/personalização no servidor, apresentar resumo revisável e registrar a encomenda pela operação existente, com consentimento. Frete só é confirmado pela PapeLemi após revisar o CEP; não inventar cotação, prazo ou total final.
+- Não habilitar pagamento real nem apresentar CTA que sugira cobrança concluída enquanto o gateway não estiver conectado e formalmente aprovado. Não substituir a encomenda persistida por conversa genérica no WhatsApp. Se houver contato via WhatsApp, ele é posterior à triagem, ao resumo e à revisão explícita.
+- **Isolamento obrigatório:** manter o banco Supabase dedicado da PapeLemi e o escopo nativo `store_key = papelemi`. Não centralizar nem compartilhar schema/tabelas comerciais com o Empório Lelecute. Não importar/copiar produtos, kits, preços, pedidos, clientes, estoque, cupons, configurações, histórico, dumps ou credenciais do Empório. Reutilização de código/contratos não autoriza transferência de dados.
+- Não alterar migrations, Drizzle, schema, RLS, RPC, Auth, Storage, seeds ou banco hospedado nesta diretriz documental. Mudanças de schema continuam sujeitas ao fluxo de governança Lovable já definido no bloco acima e à autorização específica aplicável.
+- QA obrigatório quando o funil for implementado/alterado: 390/768/1440; contexto correto de produto/categoria/kit; personalização validada no servidor; quantidade; carrinho/checkout; frete sem valor inventado; resumo e consentimento; encomenda persistida; ausência de pagamento real; nenhum WhatsApp antes da revisão; teclado, foco, Escape e reduced-motion. Usar apenas encomenda sintética controlada em homologação, sem clientes reais.
+
 ## Contrato de evolução do motor de atendimento e CRM (28/11/2026)
 
 - Norma permanente e plano pós-ciclo visual: [docs/CONTRATO_MOTOR_ATENDIMENTO_E_CRM.md](docs/CONTRATO_MOTOR_ATENDIMENTO_E_CRM.md). Regras de cidade/bairro/UF contextual, classificação de modalidade, evidência necessária, persistência privada antes do WhatsApp, Google Sheets/CRM e CTA acessível. Respeitar o perfil local e os contratos vigentes. Registro documental; execução somente após concluir o ciclo visual atual.
