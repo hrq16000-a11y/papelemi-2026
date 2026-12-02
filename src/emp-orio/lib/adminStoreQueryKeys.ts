@@ -31,6 +31,7 @@ export const adminStoreKeys = {
 };
 
 const LEGACY_ADMIN_QUERY_KEYS: QueryKey[] = [
+  ["admin-store-catalog-version"],
   ["products"],
   ["product-by-id-or-slug"],
   ["categories"],
