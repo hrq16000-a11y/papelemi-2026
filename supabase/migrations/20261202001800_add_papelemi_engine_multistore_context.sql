@@ -66,7 +66,7 @@ LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, papelemi_engine, pg_temp
-AS $
+AS $$
   SELECT COALESCE(
     (
       SELECT ctx.store_id
@@ -85,14 +85,14 @@ AS $
       ELSE NULL
     END
   );
-$;
+$$;
 CREATE OR REPLACE FUNCTION papelemi_private.has_store_access(_user_id uuid, _store_id uuid)
 RETURNS boolean
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, papelemi_engine, pg_temp
-AS $
+AS $$
   SELECT _user_id IS NOT NULL
     AND _user_id = (SELECT auth.uid())
     AND _store_id = papelemi_private.current_store_id()
@@ -104,7 +104,7 @@ AS $
         AND NOT papelemi_engine.has_role(_user_id, 'editor'::papelemi_engine.app_role)
       )
     );
-$;
+$$;
 GRANT USAGE ON SCHEMA papelemi_private TO authenticated, service_role;
 REVOKE ALL ON FUNCTION papelemi_private.has_store_membership(uuid, uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION papelemi_private.current_store_id() FROM PUBLIC, anon;
