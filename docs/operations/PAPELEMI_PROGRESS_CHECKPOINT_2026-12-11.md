@@ -1,0 +1,233 @@
+# PapeLemi — checkpoint executivo de replicação do motor Empório
+
+**Data do registro:** 11/12/2026  
+**Repositório:** hrq16000-a11y/papelemi-2026  
+**Origem de código:** hrq16000-a11y/emporiolelecute-2026  
+**SHA fixado da origem:** d01d843c266b5a32d03af22eeaac6eda4a7fcf0f  
+**Branch de integração:** feat/catalog-admin-parity-01-20261125  
+**HEAD confirmado na inspeção:** a2917faf54ff2c39d2f2dc2e84dd70e152614283  
+**PR principal:** #13 — feat(engine): replicate Emporio operational system in PapeLemi
+
+> Este documento registra evidências verificadas no GitHub em 11/12/2026 e diferencia implementação versionada, validação local, homologação remota e publicação. Testes locais não são tratados como comprovação de produção.
+
+## 1. Estado executivo
+
+A replicação do runtime administrativo e a preparação do motor de banco avançaram substancialmente. O código original da Empório está incorporado à branch da PapeLemi, adaptado para o schema isolado papelemi_engine e protegido por validações de fronteira. A CI do HEAD atual aprovou testes, lint direcionado, TypeScript, validação estática da migration e replay local do banco.
+
+**O projeto ainda não está concluído operacionalmente.** A PR #13 permanece aberta em Draft, o Preview do HEAD não está confirmado, as migrations não têm aplicação hospedada comprovada, o seed não foi executado e as Edge Functions não têm implantação comprovada.
+
+### Estado por camada
+
+| Camada | Estado confirmado | Limite |
+|---|---|---|
+| Código administrativo Empório | Transferido e versionado | Paridade funcional de cada módulo ainda não homologada |
+| Rota /admin | Montagem do runtime original implementada | Autenticação e CRUD reais ainda precisam de Preview |
+| Cliente de dados do Admin | .from() e .rpc() apontam para papelemi_engine | Depende da migration hospedada |
+| Auth e Storage | Reutilizam o projeto PapeLemi | Fluxo real ainda precisa de homologação |
+| Schema operacional | Migrations versionadas e replay local aprovado | Não há aplicação hospedada comprovada |
+| Identidade administrativa | Bootstrap restrito ao admin PapeLemi | Não há confirmação de aplicação no banco hospedado |
+| Catálogo e pedidos PapeLemi | Migration de seed seletivo preparada | Seed não executado pelo CI; dados no engine não confirmados |
+| Frete | Código server-side consulta o engine e usa rate limit | Não homologado contra Preview/produção |
+| Edge Functions | 75 arquivos copiados; 55 pontos de import adaptados | Nenhuma implantação comprovada |
+| Pagamentos | Estrutura e trabalhos preservados em PRs dependentes | Integração real não homologada |
+| Vercel Preview | Sem aprovação atual para o HEAD | Check Supabase Preview foi SKIPPED |
+| Production | Preservada nas evidências disponíveis | Não declarar publicação concluída |
+
+## 2. Git, PRs e cadeia de integração
+
+### PR #13
+
+- Estado: aberta, Draft, não merged.
+- Branch: feat/catalog-admin-parity-01-20261125.
+- HEAD: a2917faf54ff2c39d2f2dc2e84dd70e152614283.
+- Base: feat/papelemi-consolidated-admin-checkout-01-20261125.
+- SHA da base: f9cefbf362d3a1fc5afc397cf82035059033e625.
+- 84 commits; 1.430 arquivos alterados; 175.889 adições e 1.570 remoções.
+- GitHub reporta mergeable=true, mas mergeable_state=unstable. Isso não equivale a aprovação de integração.
+- Nenhuma review formal foi retornada na consulta atual; PR continua em Draft.
+
+A #13 é uma PR empilhada sobre a #12, que por sua vez depende da #8. A base da #13 não é main.
+
+### Cadeia preservada
+
+| PR | Estado na inspeção | Relação |
+|---|---|---|
+| #8 | Aberta, Draft, não merged | Fundação multi-loja; base da #12 |
+| #12 | Aberta, Draft, não merged | Admin/CRM/checkout; base da #13 |
+| #13 | Aberta, Draft, não merged | Replicação do runtime e motor Empório |
+| #15 | Aberta, Draft, não merged | Operações 360 de pedidos; manter para port seletivo |
+| #16 | Aberta, Draft, não merged | Eventos de pagamento/idempotência; depende da #15 |
+
+Não integrar a #13 diretamente à main ignorando #8 e #12. Preservar #15 e #16; não substituir o runtime original da Empório por uma segunda implementação administrativa baseada em public.
+
+## 3. Código transferido e runtime administrativo
+
+A matriz de replicação registra 1.373 arquivos reutilizados do repositório de origem, aproximadamente 6,24 MB de texto:
+
+- 563 componentes;
+- 69 hooks;
+- 284 módulos de bibliotecas e serviços;
+- 120 páginas administrativas;
+- 124 entradas de rotas administrativas;
+- 119 imports dinâmicos de páginas administrativas;
+- 54 diretórios de Edge Functions, com 75 arquivos de origem;
+- 199 migrations Supabase históricas reconstruídas em ambiente local isolado.
+
+A PR contém 1.430 arquivos alterados no total, incluindo arquivos de suporte, adaptação, testes e documentação.
+
+A rota src/routes/admin.tsx monta EmporioAdminApp no shell client-only do TanStack Start e declara robots=noindex,nofollow. O runtime original foi reaproveitado; não é apenas uma tela nova com aparência semelhante.
+
+### Adaptação do acesso a dados
+
+- src/emp-orio/integrations/supabase/client.ts intercepta .from() e .rpc() e os encaminha ao schema papelemi_engine.
+- Auth e Storage continuam usando o cliente do projeto Supabase da PapeLemi.
+- src/lib/engine.server.ts expõe engineAdmin() server-only usando supabaseAdmin e o schema papelemi_engine; a service-role key não deve entrar no bundle do navegador.
+- supabase/functions/_shared/createEngineClient.ts define cliente de Edge Functions com db.schema=papelemi_engine.
+- O validador da transferência encontrou 75 arquivos de funções, 55 pontos de import do helper, zero imports diretos remanescentes de createClient nas funções verificadas e zero chamadas explícitas a .schema("public") nessa área.
+
+A adaptação de imports e o isolamento estático não provam que todas as funções estejam operacionalmente corretas, configuradas ou implantadas.
+
+## 4. Motor de banco versionado
+
+As migrations centrais estão presentes em supabase/migrations:
+
+1. 20261126000000_create_papelemi_engine_schema.sql — schema isolado derivado do replay das 199 migrations Supabase da origem.
+2. 20261126001000_replay_emporio_drizzle_operational_schema.sql — reconciliação de seis tabelas e objetos ausentes do replay Supabase-only, provenientes da camada Drizzle.
+3. 20261126010000_bootstrap_papelemi_engine_admin.sql — sincronização apenas dos papéis administrativos já existentes da PapeLemi.
+4. 20261126015000_extend_papelemi_engine_storefront_contract.sql — campos e contratos adicionais da vitrine PapeLemi, idempotência de pedido e rate limit de cotação.
+5. 20261126020000_seed_papelemi_engine_with_store_data.sql — cópia seletiva dos dados próprios da PapeLemi para o engine.
+
+### Contagem validada em replay local
+
+| Objeto | Resultado |
+|---|---:|
+| Tabelas de origem Supabase + Drizzle | 150 |
+| Tabela auxiliar PapeLemi de rate limit | 1 |
+| Total de tabelas do engine | 151 |
+| Funções de origem Supabase + Drizzle | 88 |
+| Helpers PapeLemi (bootstrap e rate limit) | 2 |
+| Triggers | 95 |
+| Policies RLS | 246 |
+| Tabelas com RLS habilitado | 151 |
+| Views | 4 |
+| Enums | 5 |
+| Índices explícitos de origem | 309 |
+| Índices explícitos adicionais PapeLemi | 2 |
+
+A contagem de índices diferencia índices explícitos de origem, índices específicos PapeLemi e índices criados por constraints. Não comparar contagens de catálogos diferentes sem manter essa distinção.
+
+### Bootstrap de administrador
+
+A função papelemi_engine.sync_papelemi_admin_roles() usa auth.users e public.user_roles, filtra store_key='papelemi' e role='admin', e copia somente a identidade/papel administrativo para papelemi_engine.profiles e papelemi_engine.user_roles.
+
+A função é restrita a service_role. Não copia senha, credencial, cliente, pedido ou identidade comercial da Empório. O teste específico cobre seis condições, incluindo bloqueio para anon/authenticated e permissão para service_role.
+
+### Contrato da vitrine e frete
+
+A migration de extensão inclui:
+
+- colors, sizes, finishes e stock em products;
+- email_normalized em customers;
+- customer_id, request_id, request_hash, consentimento de privacidade, source, customer_notes e shipping_snapshot em orders;
+- line_total e personalization_data em order_items;
+- tabela shipping_quote_rate_limits, com acesso restrito ao servidor;
+- função consume_shipping_quote_rate_limit, limitada a execução server-side.
+
+src/lib/shipping-quote.server.ts agora usa engineAdmin(), chama consume_shipping_quote_rate_limit e lê shipping_settings, shipping_providers e shipping_rules no schema papelemi_engine. O código prevê limite de 20 cotações por minuto por fingerprint IP, cache de provedor e fallback de estimativa. Isso é integração no código, não comprovação de cotação real em ambiente hospedado.
+
+## 5. Seed e preservação de dados
+
+A migration 20261126020000_seed_papelemi_engine_with_store_data.sql filtra as linhas da PapeLemi por store_key='papelemi'. Inclui categorias, produtos, clientes, cupons, configuração/provedores/regras/auditoria de frete, pedidos e itens.
+
+O seed usa referências externas prefixadas com papelemi, operações ON CONFLICT DO NOTHING e verificações de contagem para categorias, produtos, pedidos e itens. Produtos sem peso cadastrado recebem o padrão de 0,150 kg definido na lógica de frete existente.
+
+**O seed está versionado, mas não foi executado nas validações CI descritas abaixo:** o workflow de qualidade reproduz as migrations sem seed data. Portanto:
+- não declarar os dados já copiados para papelemi_engine;
+- não declarar catálogo/pedidos conectados no banco hospedado;
+- não importar dados comerciais da Empório;
+- preservar as tabelas públicas atuais até a conciliação e homologação.
+
+## 6. Evidências CI no HEAD atual
+
+HEAD: a2917faf54ff2c39d2f2dc2e84dd70e152614283.
+
+### GitHub Actions run 46587665082 — 01/12/2026
+
+- Tests, targeted lint and TypeScript: SUCCESS.
+- 39 testes em 9 arquivos: aprovados.
+- Validador da migration e fronteiras de origem: 28/28 checks aprovados.
+- Replay local das migrations PapeLemi: SUCCESS.
+- Contratos SQL: 185 testes em 7 arquivos, resultado PASS.
+- Reconstruct Emporio schema locally (no production access): SKIPPED.
+
+O run 45768416997 também passou no mesmo HEAD em 26/11/2026, com os mesmos dois jobs de qualidade e replay local aprovados.
+
+### Transferência, build e SSR
+
+O último workflow completo de transferência identificado foi o run 45767395170, com SUCCESS no SHA e18511951491829adee43a257a1d84e63cf15718.
+
+Passaram nesse run:
+- checkout do SHA público fixado da origem;
+- regeneração dos adapters e da marca PapeLemi;
+- instalação congelada;
+- validador de isolamento;
+- build com o runtime administrativo original;
+- smoke SSR de /admin/login;
+- atualização gerada de fronteiras de origem;
+- disparo dos quality gates.
+
+O HEAD atual está três commits à frente desse SHA. Portanto, build e SSR têm evidência recente, mas não foram reexecutados nesse workflow exatamente sobre a2917faf. O CI de qualidade no HEAD atual passou; ainda é necessário repetir build/SSR no HEAD atual antes de declarar a homologação final do runtime.
+
+### Preview e Vercel
+
+- Check Supabase Preview no HEAD: SKIPPED no run 142881944859, em 01/12/2026.
+- O status Vercel associado ao HEAD apresenta failure com a descrição “Deployment rate limited — retry in 24 hours”, registrada em 26/11/2026.
+- Não foi localizado Preview READY confirmado para o HEAD atual.
+- A mensagem Vercel é um status antigo do commit; não afirmar que o rate limit continua ativo hoje sem nova tentativa.
+
+## 7. Banco hospedado e acesso à origem
+
+O último inventário read-only documentado do Supabase PapeLemi é de 26/11/2026:
+- 15 tabelas públicas;
+- 4 funções públicas;
+- 30 policies RLS;
+- 40 índices;
+- 0 triggers e 0 views públicas;
+- 8 produtos e 4 categorias;
+- 1 papel administrativo PapeLemi;
+- nenhuma estrutura papelemi_engine comprovada naquele snapshot.
+
+Esse inventário não foi revalidado em 11/12/2026. O replay CI executou Supabase local descartável, não o banco hospedado.
+
+O workflow de reconstrução da origem permaneceu SKIPPED por falta de acesso ao Supabase hospedado da Empório. O snapshot local deriva do repositório público e das migrations versionadas, não de introspecção do banco remoto original. As diferenças de drift devem continuar registradas como não confirmadas até que a origem ou um backup legível esteja disponível.
+
+Nenhuma execução de CI citada aqui aplicou migrations ao Supabase Production, executou o seed comercial, implantou Edge Functions ou publicou Production. Não há evidência nesta inspeção de que essas etapas tenham ocorrido depois do último inventário; verificar o ambiente hospedado antes de qualquer decisão de aplicação.
+
+## 8. Pendências objetivas
+
+1. Reexecutar o workflow de transferência, build e smoke SSR exatamente no HEAD a2917faf.
+2. Conseguir Preview válido e isolado para a PR #13, sem compartilhar credenciais privilegiadas de Production.
+3. Homologar login administrativo, papel admin, leitura/escrita CRUD, catálogo, categorias, estoque, variações, personalização, pedidos e histórico.
+4. Revalidar o Supabase PapeLemi em modo read-only e confirmar estado atual de tabelas, migrations, policies, Storage e identidade administrativa.
+5. Confirmar backup/rollback e revisar a ordem integral das cinco migrations antes de qualquer aplicação hospedada.
+6. Aplicar o schema e executar o seed seletivo somente após os gates e a autorização explícita de aplicação.
+7. Conferir os dados de origem/destino após seed, garantindo que somente store_key='papelemi' foi copiado.
+8. Homologar frete real, provedor, cache, rate limit e fallback.
+9. Revisar as 75 Edge Function files por dependências, secrets PapeLemi, permissões e isolamento; implantar somente as necessárias, de forma controlada.
+10. Portar seletivamente as funcionalidades úteis das PRs #15 e #16 sem duplicar o runtime administrativo ou criar uma segunda fonte de pedidos.
+11. Integrar a cadeia #8 → #12 → #13 na ordem correta e publicar somente depois dos gates de homologação.
+
+## 9. Limite de conclusão
+
+**Classificação em 11/12/2026:**
+- Transferência de código: realizada.
+- Preparação estrutural do engine: realizada e validada localmente.
+- CI de testes, lint, TypeScript e replay local: aprovado no HEAD atual.
+- Build/SSR: aprovado em SHA três commits anterior; revalidar no HEAD atual.
+- Seed de dados PapeLemi: preparado, não executado na CI.
+- Banco hospedado: aplicação do engine não comprovada.
+- Edge Functions: copiadas/adaptadas, não há implantação comprovada.
+- Preview autenticado e operação ponta a ponta: pendentes.
+- Merge e Production: não realizados.
+
+A meta permanece replicar o motor funcional da Empório na PapeLemi, mantendo os dados comerciais separados e preservando a estrutura pública atual até a migração segura. Não encerrar a frente apenas com contagem de arquivos, build ou replay local.
