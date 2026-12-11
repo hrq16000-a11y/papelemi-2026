@@ -247,3 +247,22 @@ A PR #15 foi revisada contra o motor copiado. Ela deve permanecer aberta e em Dr
 Comentário de revisão registrado na [PR #15](https://github.com/hrq16000-a11y/papelemi-2026/pull/15#issuecomment-7183807569).
 
 **Decisão:** preservar #15 e #16, mas portar apenas o que ainda falta no motor original. Não criar uma segunda fonte de pedidos no schema público e não substituir a rota administrativa original.
+
+> **Checkpoint executivo atualizado em 11/12/2026:** consulte [PAPELEMI_PROGRESS_CHECKPOINT_2026-12-11.md](./PAPELEMI_PROGRESS_CHECKPOINT_2026-12-11.md) para HEAD, CI, PRs, limites de homologação e próximos gates.
+
+
+---
+
+## 14. Atualização executiva — 2026-12-11
+
+A inspeção remota confirmou a PR #13 ainda aberta em Draft, com HEAD a2917faf54ff2c39d2f2dc2e84dd70e152614283, 84 commits e 1.430 arquivos alterados. A PR é empilhada sobre a branch da #12; não foi integrada à main.
+
+O run GitHub Actions 46587665082, executado no HEAD atual em 01/12/2026, aprovou 39 testes unitários, lint direcionado, TypeScript, 28/28 verificações de fronteira e 185 testes SQL no replay local. A reconstrução do Supabase remoto da Empório foi SKIPPED.
+
+O último workflow de transferência com build e smoke SSR aprovado foi 45767395170, no SHA e18511951491829adee43a257a1d84e63cf15718, três commits antes do HEAD atual. Reexecutar build e SSR no HEAD atual.
+
+O engine isolado possui migrations para 150 tabelas de origem, mais uma tabela auxiliar PapeLemi, 88 funções de origem, dois helpers PapeLemi, 95 triggers, 246 policies, RLS nas 151 tabelas, quatro views, cinco enums e 309 índices explícitos de origem, além de dois índices específicos PapeLemi.
+
+O seed seletivo está versionado, mas o CI usa replay sem seed. Nenhuma aplicação hospedada, importação comercial, implantação de Edge Functions ou publicação Production foi comprovada por essas execuções. O último inventário read-only do banco hospedado continua datado de 26/11/2026 e precisa ser revalidado.
+
+A PR #13, as PRs-base #8 e #12 e as PRs dependentes #15 e #16 permanecem abertas em Draft. A situação completa e a ordem dos próximos gates estão no checkpoint executivo vinculado acima.

@@ -88,3 +88,26 @@ A migration Drizzle `0014` é a versão mais recente e mais segura de `create_or
 A origem Supabase do Empório continua indisponível nas conexões autorizadas, e o ZIP de backup da Biblioteca não liberou seus bytes para inspeção. Portanto, mesmo com a reconciliação das migrations versionadas, a paridade com o banco hospedado do Empório ainda precisa de confirmação quando o backup ou a conexão de origem estiverem acessíveis.
 
 **Dependência para o checkout do motor:** a RPC agora deriva preços de `papelemi_engine.products` e `papelemi_engine.product_slugs`. Como os oito produtos atuais da PapeLemi permanecem no schema público `public`, o checkout da vitrine ainda não foi apontado para essa RPC. A sincronização do catálogo e a troca do checkout ficam para uma etapa posterior, com backup e homologação, sem afetar os pedidos atuais.
+
+> **Checkpoint executivo atualizado em 11/12/2026:** consulte [PAPELEMI_PROGRESS_CHECKPOINT_2026-12-11.md](./PAPELEMI_PROGRESS_CHECKPOINT_2026-12-11.md) para HEAD, CI, PRs, limites de homologação e próximos gates.
+
+
+---
+
+## Atualização de homologação — 2026-12-11
+
+A migration e os contratos do motor continuam versionados na PR #13, sem comprovação de aplicação no Supabase hospedado.
+
+No HEAD a2917faf54ff2c39d2f2dc2e84dd70e152614283, o GitHub Actions run 46587665082 aprovou:
+- validador estrutural e de fronteiras: 28/28;
+- 39 testes unitários em nove arquivos;
+- lint direcionado e TypeScript;
+- replay local das migrations e 185 testes SQL em sete arquivos.
+
+O replay é local e sem seed data. O job de reconstrução do Supabase remoto Empório foi SKIPPED. O teste de Preview também foi SKIPPED. O último workflow de transferência/build/SSR aprovado está no SHA e18511951491829adee43a257a1d84e63cf15718, três commits anterior ao HEAD; repetir essa validação no HEAD atual.
+
+A composição versionada é de 150 tabelas de origem mais uma tabela auxiliar PapeLemi, 88 funções de origem mais dois helpers PapeLemi, 95 triggers, 246 policies, RLS nas 151 tabelas, quatro views, cinco enums e 309 índices explícitos de origem, mais dois índices específicos PapeLemi.
+
+A migration de seed copia somente registros da loja PapeLemi filtrados por store_key='papelemi'. O CI não executou esse seed. Não declarar dados migrados ou painel funcional no banco hospedado até que o seed e os fluxos sejam homologados em ambiente isolado.
+
+O snapshot read-only hospedado disponível continua datado de 26/11/2026. Não foi revalidado nesta atualização. Consulte PAPELEMI_PROGRESS_CHECKPOINT_2026-12-11.md para os bloqueios, a situação das PRs e os gates restantes.
