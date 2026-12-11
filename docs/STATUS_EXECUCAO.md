@@ -1,6 +1,60 @@
 # PapeLemi — STATUS_EXECUCAO
 
-Atualização: 2026-12-02  
+# PapeLemi — STATUS_EXECUCAO
+
+Atualização: 2026-12-11  
+Frente: R14.2 — hardening multiloja e homologação local.  
+Estado: **replay local aprovado; pgTAP reprovado; sem aplicação hospedada.**
+
+## Checkpoint atual — 2026-12-11
+
+- Branch: `backend/r14-1-multistore-foundation`.
+- HEAD verificado: `60681bb09a3565c5af8d10175ad2fa889fc97af0`.
+- Main consultada: `74798fa131360e6ed388f538359e150a1e619578`.
+- GitHub compare: 171 commits à frente e 16 atrás; merge-base `f29417de4ead641d0b2b275535a963208b2360a3`. O retorno atingiu o limite de 300 entradas de arquivos.
+- Nenhuma PR aberta foi identificada com origem direta nesta branch.
+- Último CI: [#284](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46810678701), SHA `60681bb`, concluído em 2026-12-02; não foi encontrada execução posterior.
+
+### Gates comprovados
+
+| Gate | Resultado |
+|---|---|
+| Unit tests, lint direcionado e TypeScript | Aprovado |
+| Supabase local | Iniciado |
+| Replay integral das migrations | Aprovado |
+| Contratos pgTAP | Reprovado |
+| Reconstrução local do schema Empório | Ignorada pela condição do workflow |
+
+O log do CI confirma a aplicação das migrations até `20261202120500` e o término do `supabase db reset`. A falha ocorreu no passo de testes de banco.
+
+### Falhas pgTAP
+
+- Segurança DB-R3: **36/41**; falhas 14, 15, 30, 32 e 35 (search_path/grants de SECURITY DEFINER, support thread, mensagens e catálogo publicado).
+- Schema do engine: **37/42**; falhas 3, 4, 5, 8 e 10 (contagens de funções, triggers, políticas RLS, índices e search_path).
+- Bootstrap: interrompido na linha 35 por alvo `ON CONFLICT` sem constraint/índice único compatível; relatório 3/6 subtestes.
+- Multiloja: interrompido na linha 194 porque o Administrador A não foi encontrado.
+
+### Correções versionadas na R14.2
+
+Chaves e FKs tenant-scoped; escopo por loja no inventário de mídia, aprovações do catálogo e rate limit de frete; bootstrap sem identidade sintética; backfill com desativação temporária apenas dos triggers de usuário; correções de delimitadores SQL; remoção de função duplicada de heartbeat sem escopo por loja. A migration `20261202120400` é um stub; a fixture executável está em `supabase/tests`.
+
+### Bloqueios e próxima ação
+
+1. Corrigir os contratos de segurança sem ampliar permissões globalmente.
+2. Reconciliar o baseline do schema com inventário explícito, sem atualizar contagens às cegas.
+3. Corrigir o `ON CONFLICT` do bootstrap e a fixture do Administrador A.
+4. Reexecutar replay integral e todos os pgTAP no mesmo SHA candidato.
+5. Delimitar o diff com a main antes de abrir PR: a divergência atual impede merge direto. Preservar histórico; sem force push ou rebase destrutivo.
+6. Revisar rollback antes de qualquer aplicação hospedada.
+
+**Produção:** nenhuma migration foi aplicada ao Supabase hospedado. Nenhum dado comercial do Empório foi importado.  
+**Continuidade:** `PAPELEMI-R14.2B-PGTAP-SECURITY-AND-BOOTSTRAP-FIX-20261211`.
+
+---
+
+## Registro histórico — 2026-12-02
+
+
 Frente: R14.1 — Fundação Multiloja  
 Escopo: backend e banco de dados exclusivamente.
 
