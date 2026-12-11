@@ -126,13 +126,14 @@ O contrato definitivo e a migration multiloja estão versionados separadamente n
 ### Estado Git e CI
 - PR #35 permanece **OPEN / DRAFT**, sem merge.
 - Branch: `feat/papelemi-r14-store-context-ui-20261201`.
-- HEAD verificado: `a2cea6d0af3bef12c57b34f274c9a7016768af7c`.
+- HEAD de implementação verificado antes deste registro documental: `a2cea6d0af3bef12c57b34f274c9a7016768af7c`.
+- Commit documental deste checkpoint: `530571da729082a94e16564584ef5e62da8d72b7`; workflow associado #48705592230 estava em execução no momento do registro.
 - Base atual da PR: `feat/multistore-r1-consolidation-20261201`; portanto, esta PR ainda não está direcionada diretamente à `main`.
 - CI no HEAD: workflow #46810908349, **SUCCESS**. Os jobs de testes/lint/TypeScript e replay/validação local passaram; a reconstrução local da origem Empório foi *skipped*.
 - A implementação frontend R14.2 está registrada nesta PR. Não foi criada uma PR adicional.
 
 ### Dependência backend — situação independente
-- PR #33 permanece **OPEN / DRAFT**, branch `docs/db-r3-engine-preparation-20261201`, HEAD `27123081f5d23433f11cb4878eb7331615436453`.
+- PR #33 permanece **OPEN / DRAFT**, branch `docs/db-r3-engine-preparation-20261201`; HEAD de backend avaliado: `27123081f5d23433f11cb4878eb7331615436453`. O checkpoint documental da PR #33 foi registrado no commit `d68e2af355c9f6858b75b6ad96119fe37a6e98d3`.
 - Base atual da PR #33: `feat/catalog-admin-parity-01-20261125`; também não está direcionada diretamente à `main`.
 - O workflow #46810623680 do HEAD atual concluiu com falha no job de testes de contrato do banco. O replay local das migrations passou; o job de testes/lint/TypeScript passou; a reconstrução local da origem Empório foi *skipped*.
 - O CI da PR #35 não substitui nem aprova o CI independente da PR #33.
