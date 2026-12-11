@@ -110,12 +110,39 @@ O RLS continua sendo a barreira de segurança definitiva; o filtro e a queryKey 
 
 ## 5. Validação
 
-- Commit de implementação validado: `2f0bbe57dd982728ad132df50e4213a80b51266e`.
-- Workflow: [CI #46810468110](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46810468110).
-- Resultado: **SUCCESS** — testes, lint direcionado, TypeScript e replay/validação local das migrations do branch.
+- Commit funcional validado: `2f0bbe57dd982728ad132df50e4213a80b51266e`.
+- HEAD documental atual: `a2cea6d0af3bef12c57b34f274c9a7016768af7c`.
+- Workflow no HEAD atual: [CI #46810908349](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46810908349).
+- Resultado: **SUCCESS** — testes, lint direcionado, TypeScript e replay/validação local do schema passaram. A reconstrução local do schema de origem Empório foi marcada como *skipped* e não deve ser interpretada como homologação dessa origem.
 - A PR #35 permanece aberta; não houve merge nem publicação.
 - Esta frente não alterou migrations, SQL, schema, configuração do Supabase ou banco hospedado. O ajuste de `send-order-email` é código de Edge Function e não foi publicado.
 
 ## 6. Dependência de backend
 
 O contrato definitivo e a migration multiloja estão versionados separadamente na PR #33, branch `docs/db-r3-engine-preparation-20261201`. A implementação frontend não autoriza aplicação remota. A migration deve concluir replay e testes locais no branch de backend antes de qualquer gate de aplicação hospedada.
+
+## 7. Checkpoint executivo — 2026-12-11
+
+### Estado Git e CI
+- PR #35 permanece **OPEN / DRAFT**, sem merge.
+- Branch: `feat/papelemi-r14-store-context-ui-20261201`.
+- HEAD verificado: `a2cea6d0af3bef12c57b34f274c9a7016768af7c`.
+- Base atual da PR: `feat/multistore-r1-consolidation-20261201`; portanto, esta PR ainda não está direcionada diretamente à `main`.
+- CI no HEAD: workflow #46810908349, **SUCCESS**. Os jobs de testes/lint/TypeScript e replay/validação local passaram; a reconstrução local da origem Empório foi *skipped*.
+- A implementação frontend R14.2 está registrada nesta PR. Não foi criada uma PR adicional.
+
+### Dependência backend — situação independente
+- PR #33 permanece **OPEN / DRAFT**, branch `docs/db-r3-engine-preparation-20261201`, HEAD `27123081f5d23433f11cb4878eb7331615436453`.
+- Base atual da PR #33: `feat/catalog-admin-parity-01-20261125`; também não está direcionada diretamente à `main`.
+- O workflow #46810623680 do HEAD atual concluiu com falha no job de testes de contrato do banco. O replay local das migrations passou; o job de testes/lint/TypeScript passou; a reconstrução local da origem Empório foi *skipped*.
+- O CI da PR #35 não substitui nem aprova o CI independente da PR #33.
+
+### Limites e segurança operacional
+- Nenhuma PR foi integrada à `main`.
+- Nenhuma publicação foi realizada.
+- Nenhuma migration foi aplicada ao Supabase hospedado; não houve `supabase db push`.
+- A PR #35 não altera migrations, SQL, schema ou configuração do Supabase. O ajuste da Edge Function `send-order-email` está versionado, mas não foi publicado.
+- O uso de `store_id` nas queryKeys, guards `enabled`, filtros de leitura/escrita e limpeza do cache na troca/logout permanece parte do contrato da implementação.
+
+### Gate para fechamento
+A R14.2 frontend está aprovada pelo CI do seu branch, mas o fechamento integrado depende da correção e aprovação da PR #33, da reconciliação das bases das duas PRs e de uma decisão explícita de integração/publicação. Não considerar o motor multiloja pronto para produção enquanto os testes de isolamento e a auditoria dos caminhos privilegiados do backend não estiverem verdes.
