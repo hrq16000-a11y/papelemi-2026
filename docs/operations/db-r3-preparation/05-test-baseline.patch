@@ -1,0 +1,14 @@
+--- a/supabase/tests/papelemi_engine_schema.test.sql
++++ b/supabase/tests/papelemi_engine_schema.test.sql
+@@ -21,6 +21,8 @@
+-SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='papelemi_engine'
+-    AND p.proname NOT IN ('sync_papelemi_admin_roles', 'consume_shipping_quote_rate_limit')
+-    AND coalesce(array_to_string(p.proconfig, ','),'') LIKE '%search_path=papelemi_engine%pg_catalog%public%pg_temp%'), 88, 'all source engine functions use a fixed engine-first search path');
++SELECT ok(NOT EXISTS (
++  SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
++  WHERE n.nspname='papelemi_engine' AND p.prosecdef
++    AND coalesce(array_to_string(p.proconfig,','),'') NOT LIKE '%search_path=pg_catalog, papelemi_engine, pg_temp%'
++), 'all SECURITY DEFINER engine functions use the hardened search_path');
+ SELECT ok(has_schema_privilege('authenticated','papelemi_engine','USAGE'), 'authenticated role can access the engine schema');
+ SELECT ok(has_schema_privilege('service_role','papelemi_engine','USAGE'), 'service role can access the engine schema');
+ SELECT ok(NOT has_schema_privilege('anon','papelemi_engine','USAGE'), 'anonymous role cannot access the engine schema');

@@ -2,12 +2,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const root = process.cwd();
-const migrationPath = path.join(root, "supabase/migrations/20261126000000_create_papelemi_engine_schema.sql");
-const drizzleMigrationPath = path.join(root, "supabase/migrations/20261126001000_replay_emporio_drizzle_operational_schema.sql");
+const migrationPath = path.join(root, "supabase/migrations/20261201204542_create_papelemi_engine_schema.sql");
+const drizzleMigrationPath = path.join(root, "supabase/migrations/20261201204556_replay_emporio_drizzle_operational_schema.sql");
 const clientPath = path.join(root, "src/emp-orio/integrations/supabase/client.ts");
 const typesPath = path.join(root, "src/emp-orio/integrations/supabase/types.ts");
 const testPath = path.join(root, "supabase/tests/papelemi_engine_schema.test.sql");
-const bootstrapMigrationPath = path.join(root, "supabase/migrations/20261126010000_bootstrap_papelemi_engine_admin.sql");
+const bootstrapMigrationPath = path.join(root, "supabase/migrations/20261201204609_bootstrap_papelemi_engine_admin.sql");
 const bootstrapTestPath = path.join(root, "supabase/tests/papelemi_engine_admin_bootstrap.test.sql");
 const sourceProjectRef = "xfqffqxqiuqauefrrcxn";
 const targetProjectRef = "gpdpfoxpbferjwbppcmb";
@@ -76,7 +76,7 @@ check("source project reference removed from migration", !migration.includes(sou
 check("source domain removed from migration", !migration.toLowerCase().includes(oldDomain));
 check("PapeLemi project reference used by migration", migration.includes(targetProjectRef));
 check("bucket creation is guarded and non-overwriting", migration.includes("DO $papelemi_bucket_guard$") && migration.includes("$papelemi_bucket_guard$;") && migration.includes("Existing product-images bucket configuration differs") && migration.includes("ON CONFLICT (id) DO NOTHING;"));
-check("schema remains isolated and private", migration.includes("GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;") && migration.includes("REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon;"));
+check("schema remains isolated and private", migration.includes("REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon;") && migration.includes("GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;") && !migration.includes("ALTER ROLE authenticator SET pgrst.db_schemas") && migration.includes("REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA papelemi_engine FROM PUBLIC, anon;"));
 check("admin client routes data/RPC through engine", client.includes('.schema("papelemi_engine")') && client.includes('property === "from"') && client.includes('property === "rpc"'));
 check("generated admin types use engine schema", (types.match(/\n  papelemi_engine: \{/g) || []).length === 2 && (types.match(/\n  public: \{/g) || []).length === 0 && !types.includes('["public"]') && !types.includes("['public']"));
 check("generated type references use engine enums", !/Database\[(["'])public\1\]/.test(types) && types.includes('Database["papelemi_engine"]'));

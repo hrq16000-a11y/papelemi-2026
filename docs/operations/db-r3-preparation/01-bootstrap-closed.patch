@@ -1,0 +1,42 @@
+--- a/supabase/migrations/20261126000000_create_papelemi_engine_schema.sql
++++ b/supabase/migrations/20261126000000_create_papelemi_engine_schema.sql
+@@ -30,6 +30,7 @@
+ 
+ 
+ ALTER SCHEMA "papelemi_engine" OWNER TO "pg_database_owner";
++REVOKE ALL ON SCHEMA papelemi_engine FROM PUBLIC, anon;
+ 
+ 
+ COMMENT ON SCHEMA "papelemi_engine" IS 'standard public schema';
+@@ -10920,7 +10921,6 @@
+ 
+ 
+ GRANT USAGE ON SCHEMA "papelemi_engine" TO "postgres";
+-GRANT USAGE ON SCHEMA "papelemi_engine" TO "authenticated";
+ GRANT USAGE ON SCHEMA "papelemi_engine" TO "service_role";
+ 
+ 
+@@ -12141,10 +12141,8 @@
+ 
+ 
+ 
+--- Expose the isolated engine schema through PostgREST without replacing public.
+-GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
+-ALTER ROLE authenticator SET pgrst.db_schemas = 'public, graphql_public, papelemi_engine';
+-NOTIFY pgrst, 'reload config';
++-- Closed Data API bootstrap: authenticated keeps schema USAGE only for internal RLS/Storage.
++GRANT USAGE ON SCHEMA papelemi_engine TO authenticated, service_role;
+ 
+ -- Reuse only the existing PapeLemi owner's Auth identity and admin assignment.
+ -- No new Auth user or Emporio user is created or imported.
+--- a/supabase/config.toml
++++ b/supabase/config.toml
+@@ -2,7 +2,7 @@
+ 
+ 
+ [api]
+-schemas = ["public", "graphql_public", "papelemi_engine"]
++schemas = ["public", "graphql_public"]
+ extra_search_path = ["public", "extensions"]
+ max_rows = 1000
+ [functions.mercadopago-webhook]
