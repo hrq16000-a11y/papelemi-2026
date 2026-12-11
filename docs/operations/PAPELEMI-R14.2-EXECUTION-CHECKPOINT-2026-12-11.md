@@ -13,8 +13,8 @@ Não houve aplicação no Supabase hospedado.
 ## Referências verificadas
 
 - HEAD de código validado no CI #284: 60681bb09a3565c5af8d10175ad2fa889fc97af0
-- Commit deste checkpoint documental: 6a01e0e27e1039a0eed472f0459e8a94abee474c
-- CI do commit documental: [Run #291](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/48706017913), enfileirado após o registro; sem resultado no momento da atualização.
+- Commits documentais: 6a01e0e (criação) e 03f427d (correção do registro).
+- As execuções #291 e #292 foram disparadas pelos commits documentais; não constituem nova homologação funcional do banco.
 - Main consultada: 74798fa131360e6ed388f538359e150a1e619578
 - Merge-base: f29417de4ead641d0b2b275535a963208b2360a3
 - Comparação GitHub: 171 commits à frente e 16 atrás; retorno de arquivos atingiu o limite de 300 entradas.
