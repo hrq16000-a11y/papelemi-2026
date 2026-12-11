@@ -79,3 +79,48 @@ Esse fallback é deliberadamente restrito ao store_key `papelemi`. Antes de habi
 - O migration backfill usa a loja PapeLemi existente.
 - A unicidade de slugs/códigos globais e a auditoria integral dos 88 RPCs SECURITY DEFINER precisam ser concluídas antes de habilitar novas lojas para todos os módulos. Os endpoints R14.2 principais serão adaptados para usar contexto ativo e store_id.
 - A existência do arquivo de migration e o CI local não equivalem a aplicação em produção.
+
+## 8. Checkpoint de execução — 2026-12-11
+
+### Estado Git e CI
+- PR #33 permanece **OPEN / DRAFT**, sem merge.
+- Branch: `docs/db-r3-engine-preparation-20261201`.
+- HEAD verificado: `27123081f5d23433f11cb4878eb7331615436453`.
+- Base atual da PR: `feat/catalog-admin-parity-01-20261125`; a PR ainda não está direcionada diretamente à `main`.
+- Workflow no HEAD: [CI #46810623680](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46810623680).
+- **PASS:** testes/lint/TypeScript direcionados.
+- **PASS:** `supabase db reset --local --no-seed --yes`; o replay aplicou as migrations do branch, inclusive `20261202001800_add_papelemi_engine_multistore_context.sql`.
+- **FAIL:** execução dos testes pgTAP de contrato/segurança.
+- **SKIPPED:** reconstrução local do schema da origem Empório. Isso não representa acesso nem validação do banco hospedado da Empório.
+
+### Falhas objetivas do último CI
+1. `supabase/tests/papelemi_engine_multistore.test.sql`
+   - O replay da migration conclui, mas o teste aborta ao executar `set_store_context`.
+   - O JWT de teste informa `session_id` com UUID malformado (`00000000-0000-4000-8000-0000000000aa1`; há fixture equivalente para o usuário B).
+   - A conversão do identificador de sessão para UUID falha; por isso, somente 18 dos 26 testes planejados são executados e o pgTAP acusa plano incompleto.
+   - Corrigir as fixtures de sessão com UUIDs válidos e executar novamente os 26 cenários de isolamento entre lojas.
+
+2. `supabase/tests/db_r3_security_contract.test.sql`
+   - Falha no teste 15: `authenticated can execute only reviewed SECURITY DEFINER RPCs`. Há divergência entre os privilégios EXECUTE efetivos e a allowlist de funções aprovadas; identificar a função concedida indevidamente antes de alterar grants.
+   - Falha no teste 40: assertion de leitura do catálogo autenticado. Revisar a identidade/contexto usados no cenário e garantir que a consulta valide a loja ativa explicitamente.
+   - O job registra 2 falhas nesse arquivo. Não tratar a auditoria de SECURITY DEFINER como concluída.
+
+### Resultado consolidado
+- O schema e as migrations conseguem ser recriados localmente sem erro.
+- O isolamento multiloja ainda **não está homologado**: os cenários de troca de loja e acesso cruzado não completaram a execução.
+- O contrato RLS/RPC está versionado, mas a evidência de testes ainda é insuficiente para liberar produção.
+- A PR #35 (frontend) está com CI verde no HEAD `a2cea6d0af3bef12c57b34f274c9a7016768af7c`; isso não substitui a aprovação independente desta PR de backend.
+
+### Próximas ações obrigatórias
+1. Corrigir os dois `session_id` inválidos nas fixtures do teste multiloja e conferir a contagem do plano pgTAP.
+2. Identificar e restringir o privilégio SECURITY DEFINER que reprova o teste 15, sem remover RPCs legítimas necessárias ao frontend.
+3. Corrigir o cenário de catálogo do teste 40 com contexto/loja explicitamente definidos.
+4. Reexecutar replay completo, testes pgTAP, lint e TypeScript; registrar o novo SHA e o run correspondente.
+5. Só então reconciliar a cadeia de bases das PRs #33 e #35 e avaliar integração.
+
+### Limites preservados
+- Nenhuma migration foi aplicada ao Supabase hospedado.
+- Não foi executado `supabase db push`.
+- Nenhum dado da Empório Lele Cute foi importado.
+- Nenhuma alteração de frontend foi feita nesta PR de backend.
+- Nenhuma PR foi integrada à `main` e nenhuma publicação foi realizada.
