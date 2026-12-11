@@ -1,7 +1,5 @@
 # PapeLemi — STATUS_EXECUCAO
 
-# PapeLemi — STATUS_EXECUCAO
-
 Atualização: 2026-12-11  
 Frente: R14.2 — hardening multiloja e homologação local.  
 Estado: **replay local aprovado; pgTAP reprovado; sem aplicação hospedada.**
@@ -9,11 +7,13 @@ Estado: **replay local aprovado; pgTAP reprovado; sem aplicação hospedada.**
 ## Checkpoint atual — 2026-12-11
 
 - Branch: `backend/r14-1-multistore-foundation`.
-- HEAD verificado: `60681bb09a3565c5af8d10175ad2fa889fc97af0`.
+- HEAD de código validado no CI #284: `60681bb09a3565c5af8d10175ad2fa889fc97af0`.
+- Commit documental atual: `6a01e0e27e1039a0eed472f0459e8a94abee474c`.
 - Main consultada: `74798fa131360e6ed388f538359e150a1e619578`.
 - GitHub compare: 171 commits à frente e 16 atrás; merge-base `f29417de4ead641d0b2b275535a963208b2360a3`. O retorno atingiu o limite de 300 entradas de arquivos.
 - Nenhuma PR aberta foi identificada com origem direta nesta branch.
-- Último CI: [#284](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46810678701), SHA `60681bb`, concluído em 2026-12-02; não foi encontrada execução posterior.
+- CI de código: [#284](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46810678701), SHA `60681bb`, concluído em 2026-12-02 com falha nos contratos pgTAP.
+- CI do commit documental: [#291](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/48706017913), SHA `6a01e0e`, estava na fila no momento deste registro; ainda sem resultado.
 
 ### Gates comprovados
 
