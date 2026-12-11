@@ -33,8 +33,24 @@ vi.mock("@/emp-orio/hooks/useProducts", () => ({
   useDbOccasions: () => ({ data: [] }),
   useSaveProductFull: () => ({ mutateAsync: fixture.mutate }),
 }));
-vi.mock("@/emp-orio/hooks/useTags", () => ({ useTags: () => ({ data: [] }) }));
-vi.mock("@/emp-orio/hooks/useSegments", () => ({ useSegments: () => ({ data: [] }) }));
+vi.mock("@/emp-orio/hooks/useAdminStoreData", () => ({
+  useAdminDbProductByIdOrSlug: (id?: string) => ({
+    data: id ? fixture.product : null,
+    isLoading: false,
+    isError: fixture.productError,
+  }),
+  useAdminDbCategories: () => ({ data: [], isLoading: false, isError: false }),
+  useAdminDbOccasions: () => ({ data: [], isLoading: false, isError: false }),
+}));
+vi.mock("@/emp-orio/hooks/useTags", () => ({
+  useTags: () => ({ data: [] }),
+  useAdminTags: () => ({ data: [], isLoading: false, isError: false }),
+  useProductTags: () => ({ data: [] }),
+}));
+vi.mock("@/emp-orio/hooks/useSegments", () => ({
+  useSegments: () => ({ data: [] }),
+  useAdminSegments: () => ({ data: [], isLoading: false, isError: false }),
+}));
 vi.mock("@/emp-orio/hooks/useSlugAvailability", () => ({ useSlugAvailability: () => ({ status: "idle", message: "" }) }));
 vi.mock("@/emp-orio/hooks/useFormUsageTracking", () => ({ useFormUsageTracking: () => ({ markSubmitted: vi.fn() }) }));
 vi.mock("@/emp-orio/lib/adminUsage", () => ({ trackAdminEvent: vi.fn() }));

@@ -22,6 +22,9 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { supabase } from '@/emp-orio/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
+import { useAdminStore } from '@/emp-orio/contexts/AdminStoreContext';
+import { adminStoreKeys } from '@/emp-orio/lib/adminStoreQueryKeys';
+import { AdminResourceState } from '@/emp-orio/components/admin/AdminResourceState';
 import { markPublicTaxonomyDirty, invalidatePublicTaxonomy } from '@/emp-orio/lib/taxonomyAutomation';
 import { Button } from '@/emp-orio/components/ui/button';
 import { Input } from '@/emp-orio/components/ui/input';
@@ -46,13 +49,13 @@ import {
 } from '@/emp-orio/components/ui/alert-dialog';
 import { useToast } from '@/emp-orio/hooks/use-toast';
 import {
-  useDbCategories,
   useCreateCategory,
   useDeleteCategory,
   useUpdateCategory,
   type DbCategory,
 } from '@/emp-orio/hooks/useProducts';
 import { useSlugAvailability, type SlugCheckState } from '@/emp-orio/hooks/useSlugAvailability';
+import { useAdminDbCategories } from '@/emp-orio/hooks/useAdminStoreData';
 import { LucideIcon } from '@/emp-orio/components/LucideIcon';
 import LucideIconPicker from '@/emp-orio/components/admin/LucideIconPicker';
 
@@ -281,7 +284,8 @@ const SortableRow = ({
 };
 
 const AdminCategories = () => {
-  const { data: categories, isLoading } = useDbCategories();
+  const { data: categories, isLoading, error, refetch } = useAdminDbCategories();
+  const { currentStoreId: storeId, status: storeStatus } = useAdminStore();
   const createCategory = useCreateCategory();
   const deleteCategory = useDeleteCategory();
   const updateCategory = useUpdateCategory();
@@ -405,7 +409,8 @@ const AdminCategories = () => {
     value: boolean,
   ) => {
     try {
-      const { error } = await supabase.from('categories').update({ [field]: value } as never).eq('id', id);
+      if (!storeId || storeStatus !== 'ready') throw new Error('Loja ativa indisponível.');
+      const { error } = await (supabase as any).from('categories').update({ [field]: value }).eq('store_id', storeId).eq('id', id);
       if (error) throw error;
       invalidatePublicTaxonomy(queryClient, 'categories');
       void markPublicTaxonomyDirty('categories');
@@ -457,15 +462,17 @@ const AdminCategories = () => {
     try {
       // Persist position = (index+1) * 10 for each category
       const updates = newOrder.map((id, idx) =>
-        supabase
+        (supabase as any)
           .from('categories')
           .update({ position: (idx + 1) * 10 })
+          .eq('store_id', storeId)
           .eq('id', id)
       );
       const results = await Promise.all(updates);
       const firstError = results.find((r) => r.error)?.error;
       if (firstError) throw firstError;
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.categories(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ['categories'] });
       toast({ title: 'Ordem atualizada' });
     } catch {
       toast({ title: 'Erro ao salvar ordem', variant: 'destructive' });
@@ -487,6 +494,9 @@ const AdminCategories = () => {
   );
 
   const showDnd = !searchQuery; // Drag only makes sense over the full list
+
+  if (storeStatus === 'loading' || storeStatus === 'switching' || isLoading) return <AdminResourceState loading>{null}</AdminResourceState>;
+  if (storeStatus !== 'ready' || !storeId || error) return <AdminResourceState error={error ?? new Error('Selecione uma loja autorizada.')} onRetry={() => void refetch()}>{null}</AdminResourceState>;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
