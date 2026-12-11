@@ -85,7 +85,8 @@ Esse fallback é deliberadamente restrito ao store_key `papelemi`. Antes de habi
 ### Estado Git e CI
 - PR #33 permanece **OPEN / DRAFT**, sem merge.
 - Branch: `docs/db-r3-engine-preparation-20261201`.
-- HEAD verificado: `27123081f5d23433f11cb4878eb7331615436453`.
+- HEAD de backend avaliado antes deste registro documental: `27123081f5d23433f11cb4878eb7331615436453`.
+- Commit documental deste checkpoint: `d68e2af355c9f6858b75b6ad96119fe37a6e98d3`; workflow associado #48705592002 estava em execução no momento do registro.
 - Base atual da PR: `feat/catalog-admin-parity-01-20261125`; a PR ainda não está direcionada diretamente à `main`.
 - Workflow no HEAD: [CI #46810623680](https://github.com/hrq16000-a11y/papelemi-2026/actions/runs/46810623680).
 - **PASS:** testes/lint/TypeScript direcionados.
@@ -109,7 +110,7 @@ Esse fallback é deliberadamente restrito ao store_key `papelemi`. Antes de habi
 - O schema e as migrations conseguem ser recriados localmente sem erro.
 - O isolamento multiloja ainda **não está homologado**: os cenários de troca de loja e acesso cruzado não completaram a execução.
 - O contrato RLS/RPC está versionado, mas a evidência de testes ainda é insuficiente para liberar produção.
-- A PR #35 (frontend) está com CI verde no HEAD `a2cea6d0af3bef12c57b34f274c9a7016768af7c`; isso não substitui a aprovação independente desta PR de backend.
+- A PR #35 (frontend) teve CI verde no HEAD de implementação `a2cea6d0af3bef12c57b34f274c9a7016768af7c` (workflow #46810908349); isso não substitui a aprovação independente desta PR de backend.
 
 ### Próximas ações obrigatórias
 1. Corrigir os dois `session_id` inválidos nas fixtures do teste multiloja e conferir a contagem do plano pgTAP.
