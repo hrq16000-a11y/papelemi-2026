@@ -62,3 +62,10 @@ use the editor.
 - Atualizar o registro de evolução existente ao iniciar, durante mudanças de estado, ao pausar e ao finalizar cada micro-rodada: **feito** (evidências), **em andamento** (frente/responsável quando identificado, base/branch/PR, escopo/arquivos e próxima validação), **pendente** (prioridade e próxima ação), **bloqueado** (causa e pré-requisito). Se não houver registro equivalente, adotar `docs/STATUS_EXECUCAO.md`. Preservar histórico e decisões; não duplicar roadmaps ou criar painéis paralelos.
 - Separar planejado, implementado, validado, integrado à branch oficial, sincronizado quando aplicável, publicado e homologado. Registrar SHA/PR, gates e resultados, evidência de produção, rollback seguro, pendências e contagem real de rodadas; não presumir sucesso nem inventar evidência. Ao retomar, usar esse checkpoint e atualizar somente o delta.
 - Não repetir auditorias/implementações homologadas, não interromper trabalho alheio nem sobrescrever arquivos de outra frente; reconciliar diffs e contratos antes de merge. Micro-rodadas e QA proporcional; publication gate vigente e host autorizado de cada projeto. Documentação não equivale a release; sem credenciais/PII e sem fila/Max Mode Lovable ou gasto adicional presumido.
+
+
+## Alinhamento global Cinematic Motion 360° (12/12/2026)
+
+- Diretriz complementar para novas páginas públicas, campanhas e redesigns materiais: `docs/skills/CINEMATIC_MOTION_360_ECOSYSTEM_ADOPTION.md`.
+- Preservar `docs/skills/ANTI_GENERIC_EXPERIENCE.md` e os contratos locais de catálogo, personalização, carrinho, encomendas, Supabase, privacidade, pagamentos e publicação. A linguagem visual deve ser própria do PapeLemi; não copiar a composição de referências ou outros portais.
+- Registro documental apenas; não autoriza alterações de runtime, catálogo, banco, migrations, Lovable, integrações ou produção.

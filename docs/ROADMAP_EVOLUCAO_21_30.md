@@ -22,3 +22,12 @@ Continuidade do [contrato permanente](CONTRATO_SEO_CONHECIMENTO_IA.md), que cont
 - Smoke HTTP incremental 29/11: Home 200, canonical próprio, Organization sem breadcrumb; /categoria/cadernetas 200, canonical próprio, BreadcrumbList posições 1–3; /produto/caderneta-saude-ursinho-clean 200, canonical próprio, Product e BreadcrumbList posições 1–4. Nenhum novo produto de teste.
 - URL oficial: https://www.papelemi.com.br. Não promover branch operacional antiga sobre READY nem repetir a implementação de breadcrumbs. PRs operacionais independentes devem ser conciliadas por seu responsável e gates, sem presunção de produção.
 - Registro documental apenas; não exige mudança funcional, não altera Supabase, Lovable, integração ou custo. Próxima ação: validar sinais reais de busca e catálogo e as pendências administrativas já existentes, sem recriar painel.
+
+
+## Registro documental — 12/12/2026 — Cinematic Motion 360°
+
+- **Feito:** diretriz complementar criada em `docs/skills/CINEMATIC_MOTION_360_ECOSYSTEM_ADOPTION.md` e referenciada no `AGENTS.md`, via PR #37. Referências estudadas: Clicks Designer, Site Andrade (gravações mobile/desktop fornecidas) e Mabiê (HTML/CSS/JS e mídia fornecidos). Critérios adaptados à vitrine editorial, coleções, catálogo, galeria, personalização e encomenda do PapeLemi.
+- **Preservado:** identidade própria, catálogo publicado do Supabase, regras de preço/prazo/frete, carrinho, consentimento, RLS, ausência de pagamento real, AI Gateway e fluxo de publicação. Nenhum runtime, banco, migration, dependência, Lovable ou produção foi alterado.
+- **Validação:** revisão documental do AGENTS.md, README, padrão anti-site genérico e arquivos de referência. Codex review da PR apontou somente a ausência deste checkpoint; este registro endereça esse apontamento. Sem testes funcionais, pois o diff é documental.
+- **Em andamento:** PR #37 aberta, documentação aguardando revisão/merge normal.
+- **Pendente:** revisar e integrar a PR #37 após a confirmação dos gates documentais. Implementação visual futura somente em escopo próprio, com baseline e QA responsivo/reduced-motion; não executar migração em massa.
