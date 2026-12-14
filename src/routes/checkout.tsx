@@ -6,6 +6,7 @@ import { brl, finalPrice } from "@/data/catalog";
 import { useCatalog } from "@/lib/catalog-store";
 import { useCart } from "@/lib/cart";
 import { createOrder, validateCoupon } from "@/lib/shop.functions";
+import { DeliveryMunicipalityField } from "@/components/checkout/DeliveryMunicipalityField";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/checkout")({
@@ -29,6 +30,7 @@ function Checkout() {
   const shipping = 0;
 
   const [form, setForm] = useState({ name: "", email: "", phone: "", cep: "", street: "", number: "", complement: "", district: "", city: "", state: "" });
+  const [municipalityIbgeId, setMunicipalityIbgeId] = useState<number | null>(null);
   const [customerNotes, setCustomerNotes] = useState("");
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
   const [couponInput, setCouponInput] = useState("");
@@ -60,11 +62,12 @@ function Checkout() {
     e.preventDefault();
     if (sending || !rows.length) return;
     if (!acceptedPrivacy) { toast.error("É necessário aceitar o uso dos dados para atendimento da encomenda."); return; }
+    if (!municipalityIbgeId) { toast.error("Selecione uma cidade e UF compatíveis na lista oficial."); return; }
     setSending(true);
     try {
       const r = await createOrder({ data: {
         customer: { name: form.name, email: form.email, phone: form.phone },
-        address: { cep: form.cep, street: form.street, number: form.number, complement: form.complement, district: form.district, city: form.city, state: form.state.toUpperCase() },
+        address: { cep: form.cep, street: form.street, number: form.number, complement: form.complement, district: form.district, city: form.city, state: form.state.toUpperCase(), municipalityIbgeId },
         items: rows.map(({ i }) => ({ slug: i.slug, qty: i.qty, options: i.options })),
         couponCode: coupon?.code,
         origin: window.location.origin,
@@ -127,8 +130,19 @@ function Checkout() {
             <label className="grid gap-1.5 text-xs font-medium sm:col-span-2">Rua / avenida<input required autoComplete="street-address" value={form.street} onChange={set("street")} maxLength={120} className={input} /></label>
             <label className="grid gap-1.5 text-xs font-medium">Número<input required value={form.number} onChange={set("number")} maxLength={20} className={input} /></label>
             <label className="grid gap-1.5 text-xs font-medium">Complemento<input value={form.complement} onChange={set("complement")} maxLength={80} className={input} /></label>
-            <label className="grid gap-1.5 text-xs font-medium">Cidade<input required autoComplete="address-level2" value={form.city} onChange={set("city")} maxLength={80} className={input} /></label>
-            <label className="grid gap-1.5 text-xs font-medium">UF<input required value={form.state} onChange={set("state")} maxLength={2} pattern="[A-Za-z]{2}" className={input} /></label>
+            <DeliveryMunicipalityField
+              city={form.city}
+              state={form.state}
+              municipalityIbgeId={municipalityIbgeId}
+              onChange={(municipality) => {
+                setForm((current) => ({
+                  ...current,
+                  city: municipality?.city ?? "",
+                  state: municipality?.state ?? "",
+                }));
+                setMunicipalityIbgeId(municipality?.id ?? null);
+              }}
+            />
           </div>
           <label className="mt-4 grid gap-1.5 text-xs font-medium">Observações da encomenda<textarea value={customerNotes} onChange={(e) => setCustomerNotes(e.target.value)} rows={3} maxLength={1000} className={input} placeholder="Conte algo importante sobre o pedido, prazo ou entrega." /></label>
         </section>
@@ -154,7 +168,7 @@ function Checkout() {
           <div className="flex justify-between pt-2 text-lg font-medium"><span>Total de referência</span><span>{brl(total)}</span></div>
         </div>
         <p className="mt-4 text-[10px] leading-5 text-muted-foreground">Os valores são referências. Frete, disponibilidade, personalização e condições finais serão confirmados pela PapeLemi. Nenhuma cobrança é feita agora.</p>
-        <button type="submit" disabled={sending || !acceptedPrivacy} className="mt-5 inline-flex w-full items-center justify-center gap-2 bg-primary py-3.5 text-xs font-medium text-primary-foreground disabled:opacity-60">
+        <button type="submit" disabled={sending || !acceptedPrivacy || !municipalityIbgeId} className="mt-5 inline-flex w-full items-center justify-center gap-2 bg-primary py-3.5 text-xs font-medium text-primary-foreground disabled:opacity-60">
           {sending ? <><Loader2 className="size-4 animate-spin" /> Registrando encomenda…</> : "Registrar solicitação"}
         </button>
         <button type="button" onClick={() => navigate({ to: "/carrinho" })} className="mt-3 w-full text-center text-xs text-muted-foreground underline">Voltar ao carrinho</button>

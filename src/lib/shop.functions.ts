@@ -5,6 +5,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import type { Category, Product } from "@/data/catalog";
 import { confirmOrderByReference, mpConfigured, mpRequest } from "@/lib/mp";
+import { resolvePapeLemiMunicipality } from "@/lib/brazilian-municipalities.server";
+import type { BrazilianMunicipality } from "@/lib/brazilian-municipalities";
 
 const PUBLISHED_ORIGIN = "https://www.papelemi.com.br";
 
@@ -135,6 +137,7 @@ const orderInput = z.object({
     district: z.string().trim().min(2).max(80),
     city: z.string().trim().min(2).max(80),
     state: z.string().trim().length(2),
+    municipalityIbgeId: z.number().int().positive(),
   }),
   items: z.array(z.object({
     slug: z.string().trim().min(1).max(80),
@@ -158,6 +161,21 @@ function safeOrigin(origin?: string) {
 export const createOrder = createServerFn({ method: "POST" })
   .validator(orderInput)
   .handler(async ({ data: input }) => {
+    let municipality: BrazilianMunicipality | null;
+    try {
+      municipality = await resolvePapeLemiMunicipality(input.address.city, input.address.state);
+    } catch {
+      throw new Error("Não foi possível validar a cidade e a UF agora. Tente novamente.");
+    }
+    if (!municipality || municipality.id !== input.address.municipalityIbgeId) {
+      throw new Error("A cidade e a UF não correspondem a um município oficial. Corrija o endereço de entrega.");
+    }
+    const address = {
+      ...input.address,
+      city: municipality.city,
+      state: municipality.state,
+      municipalityIbgeId: municipality.id,
+    };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const slugs = input.items.map((i) => i.slug);
     const { data: rows, error } = await supabaseAdmin.from("products").select("*").in("slug", slugs);
@@ -184,7 +202,7 @@ export const createOrder = createServerFn({ method: "POST" })
       customer_name: input.customer.name,
       customer_email: input.customer.email,
       customer_phone: input.customer.phone,
-      address: input.address,
+      address,
       items,
       subtotal, shipping, discount, coupon_code: couponCode, total,
       store_key: "papelemi",
