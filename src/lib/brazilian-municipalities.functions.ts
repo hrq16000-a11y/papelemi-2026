@@ -20,13 +20,10 @@ export const getPapeLemiVisitorLocation = createServerFn({ method: "GET" })
     }
   });
 
-export const searchPapeLemiMunicipalityOptions = createServerFn({ method: "GET" })
+/** Search text is sent in a POST body, never serialized into a request URL. */
+export const searchPapeLemiMunicipalityOptions = createServerFn({ method: "POST" })
   .validator(z.object({ query: z.string().trim().min(2).max(100) }))
   .handler(async ({ data }) => {
     setResponseHeader("Cache-Control", "private, no-store");
-    try {
-      return await searchPapeLemiMunicipalities(data.query);
-    } catch {
-      return [];
-    }
+    return await searchPapeLemiMunicipalities(data.query);
   });
