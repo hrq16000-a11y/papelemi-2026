@@ -168,7 +168,7 @@ function Checkout() {
           <div className="flex justify-between pt-2 text-lg font-medium"><span>Total de referência</span><span>{brl(total)}</span></div>
         </div>
         <p className="mt-4 text-[10px] leading-5 text-muted-foreground">Os valores são referências. Frete, disponibilidade, personalização e condições finais serão confirmados pela PapeLemi. Nenhuma cobrança é feita agora.</p>
-        <button type="submit" disabled={sending || !acceptedPrivacy} className="mt-5 inline-flex w-full items-center justify-center gap-2 bg-primary py-3.5 text-xs font-medium text-primary-foreground disabled:opacity-60">
+        <button type="submit" disabled={sending || !acceptedPrivacy || !municipalityIbgeId} className="mt-5 inline-flex w-full items-center justify-center gap-2 bg-primary py-3.5 text-xs font-medium text-primary-foreground disabled:opacity-60">
           {sending ? <><Loader2 className="size-4 animate-spin" /> Registrando encomenda…</> : "Registrar solicitação"}
         </button>
         <button type="button" onClick={() => navigate({ to: "/carrinho" })} className="mt-3 w-full text-center text-xs text-muted-foreground underline">Voltar ao carrinho</button>
