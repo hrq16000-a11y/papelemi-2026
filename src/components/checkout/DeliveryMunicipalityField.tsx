@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   getPapeLemiVisitorLocation,
@@ -18,6 +18,8 @@ type Props = {
   onChange: (value: Selection | null) => void;
 };
 
+const optionId = (id: number) => `delivery-city-uf-option-${id}`;
+
 export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onChange }: Props) {
   const getVisitorLocation = useServerFn(getPapeLemiVisitorLocation);
   const searchMunicipalities = useServerFn(searchPapeLemiMunicipalityOptions);
@@ -25,6 +27,7 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
   const [suggestions, setSuggestions] = useState<BrazilianMunicipality[]>([]);
   const [searching, setSearching] = useState(false);
   const [lookupFailed, setLookupFailed] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const edited = useRef(false);
   const requestId = useRef(0);
   const onChangeRef = useRef(onChange);
@@ -49,6 +52,7 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
     edited.current = false;
     setQuery(`${item.city}/${item.state}`);
     setSuggestions([]);
+    setActiveIndex(-1);
     setLookupFailed(false);
     onChangeRef.current(item);
   }, []);
@@ -57,6 +61,7 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
     if (!edited.current || query.trim().length < 2) {
       setSuggestions([]);
       setSearching(false);
+      setActiveIndex(-1);
       return;
     }
     const currentRequest = ++requestId.current;
@@ -68,17 +73,30 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
         setSuggestions(matches);
         setSearching(false);
         setLookupFailed(false);
+        setActiveIndex(-1);
+
         const parsed = parseMunicipalityQuery(query);
+        const normalizedCity = normalizeMunicipalityText(parsed.city);
         const exact = matches.filter((item) =>
-          normalizeMunicipalityText(item.city) === normalizeMunicipalityText(parsed.city) &&
+          normalizeMunicipalityText(item.city) === normalizedCity &&
           (!parsed.state || item.state === parsed.state),
         );
-        if (exact.length === 1) selectMunicipality(exact[0]);
+        const hasLongerPrefix = matches.some((item) => {
+          const candidate = normalizeMunicipalityText(item.city);
+          return candidate.startsWith(normalizedCity) && candidate !== normalizedCity;
+        });
+
+        // A city-only prefix is not a completed choice if a longer municipality
+        // shares it. An explicit city/UF pair can be accepted when unique.
+        if (exact.length === 1 && (parsed.state !== null || !hasLongerPrefix)) {
+          selectMunicipality(exact[0]);
+        }
       }).catch(() => {
         if (active && currentRequest === requestId.current) {
           setSuggestions([]);
           setSearching(false);
           setLookupFailed(true);
+          setActiveIndex(-1);
         }
       });
     }, 220);
@@ -89,12 +107,33 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
     edited.current = true;
     setQuery(value);
     setSuggestions([]);
+    setActiveIndex(-1);
     setLookupFailed(false);
     const parsed = parseMunicipalityQuery(value);
     if (parsed.state && parsed.city.length >= 2) {
       onChangeRef.current({ id: null, city: parsed.city, state: parsed.state });
     } else {
       onChangeRef.current(null);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape" && suggestions.length > 0) {
+      event.preventDefault();
+      setSuggestions([]);
+      setActiveIndex(-1);
+      return;
+    }
+    if (suggestions.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((current) => current < 0 ? 0 : (current + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((current) => current < 0 ? suggestions.length - 1 : (current - 1 + suggestions.length) % suggestions.length);
+    } else if (event.key === "Enter" && activeIndex >= 0) {
+      event.preventDefault();
+      selectMunicipality(suggestions[activeIndex]);
     }
   }
 
@@ -105,6 +144,7 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
         id="delivery-city-uf"
         value={query}
         onChange={(event) => edit(event.target.value)}
+        onKeyDown={handleKeyDown}
         maxLength={120}
         autoComplete="address-level2"
         autoCapitalize="words"
@@ -113,6 +153,7 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
         aria-autocomplete="list"
         aria-expanded={suggestions.length > 0}
         aria-controls="delivery-city-uf-options"
+        aria-activedescendant={activeIndex >= 0 ? optionId(suggestions[activeIndex].id) : undefined}
         placeholder="Ex.: Curitiba/PR"
         className="w-full border border-input bg-background px-3 py-3 text-base outline-none transition-colors focus:border-primary md:text-sm"
       />
@@ -124,15 +165,17 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
       )}
       {suggestions.length > 0 && (
         <ul id="delivery-city-uf-options" role="listbox" className="max-h-44 overflow-y-auto border border-border bg-background p-1">
-          {suggestions.map((item) => (
-            <li key={item.id}>
+          {suggestions.map((item, index) => (
+            <li key={item.id} role="presentation">
               <button
+                id={optionId(item.id)}
                 type="button"
                 role="option"
-                aria-selected={false}
+                aria-selected={activeIndex === index}
                 onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => selectMunicipality(item)}
-                className="min-h-11 w-full px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className={`min-h-11 w-full px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeIndex === index ? "bg-muted" : ""}`}
               >
                 {item.city}/{item.state}
               </button>
