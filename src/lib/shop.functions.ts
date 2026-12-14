@@ -6,6 +6,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { Category, Product } from "@/data/catalog";
 import { confirmOrderByReference, mpConfigured, mpRequest } from "@/lib/mp";
 import { resolvePapeLemiMunicipality } from "@/lib/brazilian-municipalities.server";
+import type { BrazilianMunicipality } from "@/lib/brazilian-municipalities";
 
 const PUBLISHED_ORIGIN = "https://www.papelemi.com.br";
 
@@ -160,7 +161,7 @@ function safeOrigin(origin?: string) {
 export const createOrder = createServerFn({ method: "POST" })
   .validator(orderInput)
   .handler(async ({ data: input }) => {
-    let municipality;
+    let municipality: BrazilianMunicipality | null;
     try {
       municipality = await resolvePapeLemiMunicipality(input.address.city, input.address.state);
     } catch {
