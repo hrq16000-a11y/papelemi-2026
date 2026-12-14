@@ -44,12 +44,20 @@ export function parseVercelMunicipalityHint(headers: {
   return { city, state };
 }
 
+type IbgeMunicipalityRecord = {
+  id?: unknown;
+  nome?: unknown;
+  microrregiao?: { mesorregiao?: { UF?: { sigla?: unknown } | null } | null } | null;
+  "regiao-imediata"?: { "regiao-intermediaria"?: { UF?: { sigla?: unknown } | null } | null } | null;
+  UF?: { sigla?: unknown } | null;
+};
+
 export function normalizeIbgeMunicipalities(value: unknown): BrazilianMunicipality[] {
   if (!Array.isArray(value)) return [];
   const result: BrazilianMunicipality[] = [];
   for (const raw of value) {
     if (!raw || typeof raw !== "object") continue;
-    const item = raw as Record<string, any>;
+    const item = raw as IbgeMunicipalityRecord;
     const id = Number(item.id);
     const city = typeof item.nome === "string" ? item.nome.trim() : "";
     const rawState =
