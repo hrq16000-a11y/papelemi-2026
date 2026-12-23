@@ -490,3 +490,34 @@ Projeto alvo: `gpdpfoxpbferjwbppcmb` (`papelemi-2026`), conexão PapeLemi. Proje
 - A aplicação exige revisão humana do pacote DB-R3, replay local, backup/rollback comprovados, homologação de ACLs/telemetria e autorização explícita `APLICAR-ENGINE-PAPELEMI` prevista no README da PR #33.
 - R2 (login/shell sobre o motor real), seed e homologação comercial permanecem bloqueados. Não aplicar migrations, seed, DDL, RLS, RPC, Auth, Storage ou Data API nesta rodada.
 - Nenhuma leitura do Supabase de origem Empório foi feita; a única fonte do motor continua sendo o repositório versionado.
+
+
+## R1.4 — Revalidação do motor e gate de origem única PapeLemi (23/12/2026)
+
+Checkpoint: `PAPELEMI-ENGINE-BINDINGS-R1-20261223`. Auditoria estritamente read-only do runtime e infraestrutura; este registro é a única alteração da rodada. Candidato #34 em `39227b054a4b18d9456302f641096a773ffaddb3` (base #31, Draft), produção main `f3cf0b50bd2031782140bb6ae252074e5b575667` (Vercel READY `dpl_HBshrWsdGiLhwigyaqM39Bx9XprZ`, aliases www.papelemi.com.br e papelemi.com.br). O status Vercel do candidato #34 é failure por build-rate-limit; preview READY de código anterior `40119af873344476690667e27d058675ed9397ce` não comprova o HEAD atual.
+
+### Evidência atual — revoga apenas a constatação histórica de ausência do schema
+
+- Inventário remoto read-only da frente coordenadora em 23/12: 20 migrations; `papelemi_engine` presente com 151 tabelas, todas RLS, 5 views e 90 funções; `papelemi_private` com uma função; `public` com 19 tabelas; zero Edge Functions implantadas. R1.3 descreve corretamente o estado de 01/12 antes dessa aplicação, não o estado atual. Não reexecutar migrations antigas nem assumir paridade por contagem.
+- A existência do schema deixa de ser o primeiro bloqueio. Exposição Data API, grants, equivalência por objeto/migration, seed exclusivamente PapeLemi, perfil administrativo e fidelidade do fluxo real ainda precisam ser comprovados. Sem ler registros pessoais, conferir metadados e contagens agregadas; não habilitar ou alterar nada nesta rodada.
+- A transferência original #13 permanece física, com 1.055 blobs em `src/emp-orio`, 1.049 caminhos correspondentes a `src` da origem Empório fixada em `d01d843c266b5a32d03af22eeaac6eda4a7fcf0f` (278 bytes-idênticos, 771 diferentes/adaptados, seis caminhos próprios). Essa evidência não equivale a um pacote compartilhado com atualizações automáticas. Main atual ainda não contém `src/emp-orio`. Preservar a vitrine e a identidade; #35 é frontend-only e não comprova autorização/isolamento multilojas.
+
+### Bindings de origem — candidato #34, mapa mínimo obrigatório para a primeira loja
+
+| Superfície | Código auditado no SHA candidato | Origem observada / gate |
+| --- | --- | --- |
+| Admin original / autenticação / storage | `src/routes/admin.tsx`, `src/emp-orio/integrations/supabase/client.ts` | Lazy client-only monta aplicativo original; Proxy remapeia `from` e `rpc` para engine, Auth/Storage preservam projeto PapeLemi; demais propriedades (incl. channels/functions) não são remapeadas. Testar permissões, realtime e dependências de Edge antes de afirmar paridade. |
+| Catálogo e cupom da vitrine | `src/lib/shop.functions.ts` L56–109, L170–239; `src/lib/engine.server.ts` | engineAdmin server-only; produtos/categorias publicáveis pelo engine, cupom RPC engine; categoria/produto/sitemap dependem do engine; comparar contagens/IDs publicáveis com o painel sem fallback silencioso. |
+| Frases promocionais | `src/lib/shop.functions.ts` L93–94, L941–969 | Ainda `public.curated_phrases` filtrado PapeLemi; confirmar se o admin original edita essa mesma origem, caso contrário manter fluxo segregado e corrigir binding antes de promoção. |
+| Frete e checkout | `src/lib/shop.functions.ts` L212–239, L290–461; `src/lib/shipping-quote.server.ts` L167–178 | Cotação/rate limit, token de orçamento, RPC `create_order_with_items` no engine; preferência de pagamento somente se configuração existente e frete sem confirmação. Frete lê tabelas através do client recebido e rate limit por client separado; identificar explicitamente quais settings são editados pelo admin original. |
+| Pedidos e confirmação | `src/lib/shop.functions.ts` L463–489; `src/lib/mp.ts` | Status do pedido e confirmação no engine; auditoria `payment_events`. Nenhuma conexão/provedor ativo, cobrança, moeda/verificação/refund ou persistência hospedada homologada nesta rodada. |
+| Endpoints administrativos legados | `src/lib/shop.functions.ts` L494–1176 | CRM/pedidos/CRUD de produtos/categorias/cupons/configurações e logs de frete continuam com diversas operações `public` filtradas por loja. Inventariar consumidores reais (imports/rotas) antes de remover ou redirecionar; não misturar pedidos ou alterar schema. |
+| Edge Functions | `src/emp-orio/**`, `supabase/functions/**` | Fontes transferidas não são deploy. Zero funções remotas observadas; listar invocações realmente alcançáveis e tratar capability indisponível sem dados simulados. |
+
+### Próximo gate R1 (PapeLemi primeiro, multilojas depois)
+
+1. Conciliar seletivamente deltas da main atual (incluindo GEO/privacidade/acessibilidade #40) contra #34 e o movimento #13/#31, sem force, rebase cego, ou novos clones; não promover #35.
+2. Em ambiente local isolado com fixtures sintéticas, testar que criação/edição de produto, cupom, kit e configuração de frete pelo admin original são lidas na vitrine correta; pedido cotado é criado uma única vez no engine, visível imediatamente no painel original, com falha explícita se origem/configuração inválida; acesso não autorizado negado; sem envio/cobrança real. Comparar bindings efetivos e chamadas Edge obrigatórias. Desabilitar/segregar endpoints legados apenas depois de confirmar consumidores e paridade; não inventar campos nem copiar dados Empório.
+3. Testar contratos ACL/RLS e RPC por role, ausência de fallback demo, SEO SSR/sitemap, login/deep-link e UX 390/768/1440; validar gates no HEAD exato, sem novo gasto e sem mascarar falhas. Rollback: candidata Draft, produção main preservada. Produção e cutover multilojas não autorizados nesta auditoria.
+
+Este checkpoint não certifica login, persistência, schema parity, cobrança, frete real nem lançamento. A única frente de implementação candidata continua #34; #33 é referência de revisão DB e #35 permanece etapa futura. A evolução de um motor central versionado deve usar contratos e adapters com configuração e dados separados, não nova cópia divergente do Empório.
