@@ -1,12 +1,27 @@
 BEGIN;
-SELECT plan(42);
+SELECT plan(45);
 SELECT ok(to_regnamespace('papelemi_engine') IS NOT NULL, 'isolated Emporio engine schema exists');
 SELECT is((SELECT count(*)::int FROM pg_tables WHERE schemaname='papelemi_engine' AND tablename <> 'shipping_quote_rate_limits'), 150, 'all 150 Supabase + Drizzle source tables are present, excluding the PapeLemi rate-limit table');
-SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='papelemi_engine' AND p.prokind='f' AND p.proname NOT IN ('sync_papelemi_admin_roles', 'consume_shipping_quote_rate_limit')), 88, 'all 88 source functions are present, excluding PapeLemi bootstrap and rate-limit helpers');
-SELECT is((SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='papelemi_engine' AND NOT t.tgisinternal), 95, 'all 95 source triggers are present');
-SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname='papelemi_engine'), 246, 'all 246 engine RLS policies are present');
+SELECT is((SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='papelemi_engine' AND p.prokind='f' AND p.proname NOT IN ('sync_papelemi_admin_roles', 'consume_shipping_quote_rate_limit', 'can_access_store', 'has_store_role', 'get_my_stores', 'get_store_context', 'consume_shipping_quote_rate_limit_for_store')), 88, 'all 88 source functions are present, excluding PapeLemi bootstrap, rate-limit helpers and five R14 entry points');
+SELECT ok((SELECT count(*) = 5 AND count(DISTINCT p.proname)=5 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='papelemi_engine' AND p.prokind='f' AND p.proname IN ('can_access_store', 'has_store_role', 'get_my_stores', 'get_store_context', 'consume_shipping_quote_rate_limit_for_store')), 'exactly five reviewed R14 entry-point names exist separately from the 88 legacy source functions');
+SELECT is((SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='papelemi_engine' AND NOT t.tgisinternal AND t.tgname <> 'r14_00_store_scope'), 95, 'all 95 source triggers remain present excluding R14 context triggers');
+SELECT is((SELECT count(*)::int FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='papelemi_engine' AND NOT t.tgisinternal AND t.tgname='r14_00_store_scope'), 140, 'R14 adds one context trigger on each of 140 tenant tables');
+SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname='papelemi_engine' AND policyname <> 'r14_tenant_boundary'), 246, 'all 246 source RLS policies remain present excluding R14 tenant boundary');
+SELECT is((SELECT count(*)::int FROM pg_policies WHERE schemaname='papelemi_engine' AND policyname='r14_tenant_boundary' AND permissive='RESTRICTIVE'), 140, 'R14 adds 140 restrictive tenant boundaries');
 SELECT is((SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='papelemi_engine' AND c.relkind='r' AND c.relrowsecurity), 151, 'RLS is enabled on all 150 source tables plus the PapeLemi rate-limit table');
 SELECT is((SELECT count(*)::int FROM pg_views WHERE schemaname='papelemi_engine'), 4, 'all 4 source views are present');
+-- Keep the original 309-index gate unchanged until the 176 extra indexes
+-- are inventoried; diagnostics distinguish intended R14 namespaces from other drift.
+SELECT diag(format('R14 explicit index inventory: store_scope=%s tenant_unique=%s membership=%s remaining=%s',
+  count(*) FILTER (WHERE idx.relname ~ '^r14_[0-9a-f]{16}_store_idx$'),
+  count(*) FILTER (WHERE idx.relname ~ '^r14_uq_[0-9a-f]{20}$'),
+  count(*) FILTER (WHERE idx.relname='papelemi_engine_user_roles_store_user_role_uidx'),
+  count(*) FILTER (WHERE idx.relname !~ '^r14_[0-9a-f]{16}_store_idx$' AND idx.relname !~ '^r14_uq_[0-9a-f]{20}$' AND idx.relname<>'papelemi_engine_user_roles_store_user_role_uidx')))
+FROM pg_class idx JOIN pg_namespace ns ON ns.oid=idx.relnamespace
+JOIN pg_index i ON i.indexrelid=idx.oid
+LEFT JOIN pg_constraint con ON con.conindid=idx.oid
+WHERE ns.nspname='papelemi_engine' AND con.oid IS NULL
+  AND idx.relname NOT IN ('customers_email_normalized_uniq', 'orders_request_id_uniq');
 SELECT is((
   SELECT count(*)::int
   FROM pg_class idx

@@ -29,6 +29,10 @@ SELECT ok(NOT (SELECT prosecdef FROM pg_proc WHERE oid=to_regprocedure('papelemi
 SELECT ok((SELECT prosecdef FROM pg_proc WHERE oid=to_regprocedure('papelemi_private.has_role(uuid,papelemi_engine.app_role)'))
   AND coalesce(array_to_string((SELECT proconfig FROM pg_proc WHERE oid=to_regprocedure('papelemi_private.has_role(uuid,papelemi_engine.app_role)')),','),'')
       LIKE '%search_path=pg_catalog, papelemi_engine, pg_temp%', 'private role lookup is SECURITY DEFINER with locked search_path');
+SELECT diag('R14 search_path exceptions: ' || coalesce(string_agg(p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ', ' ORDER BY p.proname), 'none'))
+FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='papelemi_engine' AND p.prosecdef
+  AND coalesce(array_to_string(p.proconfig,','),'') NOT LIKE '%search_path=pg_catalog, papelemi_engine, pg_temp%';
 SELECT ok(NOT EXISTS (
   SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
   WHERE n.nspname='papelemi_engine' AND p.prosecdef
@@ -85,8 +89,14 @@ VALUES
  ('00000000-0000-4000-8000-0000000000a1','db-r3-admin@example.invalid','DB R3 Admin'),
  ('00000000-0000-4000-8000-0000000000b2','db-r3-user@example.invalid','DB R3 User')
 ON CONFLICT (id) DO NOTHING;
-INSERT INTO papelemi_engine.user_roles(user_id,role)
-VALUES ('00000000-0000-4000-8000-0000000000a1','admin') ON CONFLICT DO NOTHING;
+-- R14 boundary requires explicit store membership before tenant rows are visible.
+INSERT INTO papelemi_engine.user_roles(store_id,user_id,role)
+SELECT id, '00000000-0000-4000-8000-0000000000a1'::uuid, 'admin'::papelemi_engine.app_role
+FROM public.stores WHERE store_key='papelemi'
+UNION ALL
+SELECT id, '00000000-0000-4000-8000-0000000000b2'::uuid, 'customer'::papelemi_engine.app_role
+FROM public.stores WHERE store_key='papelemi'
+ON CONFLICT (store_id,user_id,role) DO NOTHING;
 INSERT INTO papelemi_engine.user_preferences(user_id,key,value)
 VALUES
  ('00000000-0000-4000-8000-0000000000a1','db-r3-fixture','{"owner":"admin"}'),

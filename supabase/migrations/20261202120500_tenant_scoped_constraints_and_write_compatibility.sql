@@ -978,40 +978,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION "papelemi_engine"."track_pdp_funnel_batch"("_events" "jsonb") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_recent int;
-  v_count  int;
-  v_store_id uuid;
-BEGIN
-  v_store_id := papelemi_private.resolve_request_store_id(NULL);
-  PERFORM set_config('app.current_store_id', v_store_id::text, TRUE);
-  IF _events IS NULL OR jsonb_typeof(_events) <> 'array' THEN RETURN; END IF;
-  v_count := jsonb_array_length(_events);
-  IF v_count = 0 OR v_count > 50 THEN RETURN; END IF;
-
-  SELECT count(*) INTO v_recent
-    FROM papelemi_engine.pdp_funnel_events
-   WHERE store_id = v_store_id AND created_at > now() - interval '1 minute';
-  IF v_recent > 1000 THEN RETURN; END IF;
-
-  INSERT INTO papelemi_engine.pdp_funnel_events
-    (store_id, event_name, source, product_slug, quantity, personalized, session_id, meta)
-  SELECT
-    v_store_id,
-    left(coalesce(e->>'event_name','unknown'), 100),
-    nullif(left(coalesce(e->>'source',''), 100), ''),
-    nullif(left(coalesce(e->>'product_slug',''), 200), ''),
-    NULLIF((e->>'quantity'),'')::int,
-    NULLIF((e->>'personalized'),'')::boolean,
-    nullif(left(coalesce(e->>'session_id',''), 80), ''),
-    CASE WHEN e ? 'meta' AND jsonb_typeof(e->'meta') = 'object' THEN e->'meta' ELSE NULL END
-  FROM jsonb_array_elements(_events) AS e;
-END;
-$$;
+-- R14: preserve the DB-R3 inert track_pdp_funnel_batch contract and its existing ACL.
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."record_coupon_use"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -1232,34 +1199,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION "papelemi_engine"."log_search"("_q" "text", "_result_count" integer, "_suggestion" "text" DEFAULT NULL::"text") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'papelemi_engine', 'pg_catalog', 'public', 'pg_temp'
-    AS $$
-DECLARE
-  v_norm   text;
-  v_recent int;
-  v_store_id uuid;
-BEGIN
-  v_store_id := papelemi_private.resolve_request_store_id(NULL);
-  PERFORM set_config('app.current_store_id', v_store_id::text, TRUE);
-  v_norm := trim(regexp_replace(lower(public.unaccent(coalesce(_q, ''))), '\s+', ' ', 'g'));
-  IF v_norm = '' OR length(v_norm) < 2 THEN RETURN; END IF;
-
-  SELECT count(*) INTO v_recent
-    FROM papelemi_engine.search_query_log
-   WHERE store_id = v_store_id AND created_at > now() - interval '1 minute';
-  IF v_recent > 1000 THEN RETURN; END IF;  -- circuit-breaker silencioso
-
-  INSERT INTO papelemi_engine.search_query_log (store_id, term_raw, term_normalized, result_count, suggestion)
-  VALUES (v_store_id,
-    left(coalesce(_q,''), 200),
-    left(v_norm, 200),
-    greatest(coalesce(_result_count, 0), 0),
-    nullif(_suggestion, '')
-  );
-END;
-$$;
+-- R14: preserve the DB-R3 inert log_search contract and its existing ACL.
 
 CREATE OR REPLACE FUNCTION "papelemi_engine"."migrate_visitor_to_customer"("_visitor_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -2007,6 +1947,59 @@ REVOKE ALL ON FUNCTION
 GRANT EXECUTE ON FUNCTION
     papelemi_engine.consume_shipping_quote_rate_limit(TEXT, TIMESTAMPTZ, INTEGER)
     TO service_role;
+
+
+
+-- R14.2B: preserve the closed legacy PapeLemi bootstrap after tenantizing roles.
+-- Reinstall the server-only function without replaying the historical bootstrap.
+CREATE OR REPLACE FUNCTION papelemi_engine.sync_papelemi_admin_roles()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO pg_catalog, papelemi_engine, pg_temp
+AS $$
+DECLARE
+  v_inserted integer := 0;
+  v_store_id uuid;
+BEGIN
+  SELECT id INTO STRICT v_store_id FROM public.stores
+  WHERE store_key = 'papelemi' AND is_active IS TRUE;
+
+  INSERT INTO papelemi_engine.profiles (id, email, full_name)
+  SELECT
+    u.id,
+    COALESCE(NULLIF(btrim(u.email), ''), u.id::text),
+    NULLIF(btrim(COALESCE(
+      u.raw_user_meta_data ->> 'full_name',
+      u.raw_user_meta_data ->> 'name'
+    )), '')
+  FROM auth.users AS u
+  JOIN public.user_roles AS r ON r.user_id = u.id
+  WHERE r.store_key = 'papelemi'
+    AND r.role::text = 'admin'
+  ON CONFLICT (id) DO UPDATE
+    SET email = EXCLUDED.email,
+        full_name = COALESCE(EXCLUDED.full_name, papelemi_engine.profiles.full_name),
+        updated_at = now();
+
+  INSERT INTO papelemi_engine.user_roles (store_id, user_id, role)
+  SELECT DISTINCT
+    v_store_id,
+    r.user_id,
+    'admin'::papelemi_engine.app_role
+  FROM public.user_roles AS r
+  JOIN auth.users AS u ON u.id = r.user_id
+  WHERE r.store_key = 'papelemi'
+    AND r.role::text = 'admin'
+  ON CONFLICT (store_id, user_id, role) DO NOTHING;
+
+  GET DIAGNOSTICS v_inserted = ROW_COUNT;
+  RETURN v_inserted;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION papelemi_engine.sync_papelemi_admin_roles() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION papelemi_engine.sync_papelemi_admin_roles() TO service_role;
 
 
 COMMIT;

@@ -6,7 +6,8 @@ CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 DO $$
 DECLARE
     v_store_a UUID;
-    v_admin_a UUID;
+    v_admin_a CONSTANT UUID := 'b14b0000-0000-4000-8000-000000000007';
+    v_mixed_user CONSTANT UUID := 'b14b0000-0000-4000-8000-000000000008';
 
     v_store_b CONSTANT UUID :=
         'b14b0000-0000-4000-8000-000000000001';
@@ -56,19 +57,7 @@ BEGIN
         RAISE EXCEPTION 'Loja A não encontrada';
     END IF;
 
-    SELECT user_id
-      INTO v_admin_a
-      FROM papelemi_engine.user_roles
-     WHERE store_id = v_store_a
-       AND role::TEXT = 'admin'
-     ORDER BY user_id
-     LIMIT 1;
-
-    IF v_admin_a IS NULL THEN
-        RAISE EXCEPTION
-            'Administrador A não encontrado';
-    END IF;
-
+    -- Fresh local replay has no real admin: create synthetic A in this rollback-only fixture.
     SELECT id
       INTO v_source_category
       FROM papelemi_engine.categories
@@ -133,6 +122,14 @@ BEGIN
     )
     VALUES
     (
+        v_admin_a, 'authenticated', 'authenticated', 'r14-admin-a@example.invalid',
+        '', now(), '{}'::JSONB, '{"test":"r14"}'::JSONB, now(), now()
+    ),
+    (
+        v_mixed_user, 'authenticated', 'authenticated', 'r14-mixed-role@example.invalid',
+        '', now(), '{}'::JSONB, '{"test":"r14"}'::JSONB, now(), now()
+    ),
+    (
         v_admin_b,
         'authenticated',
         'authenticated',
@@ -176,6 +173,9 @@ BEGIN
         store_id
     )
     VALUES
+        (v_admin_a, 'admin', v_store_a),
+        (v_mixed_user, 'admin', v_store_a),
+        (v_mixed_user, 'customer', v_store_b),
         (v_admin_b, 'admin', v_store_b),
         (v_platform_admin, 'admin', v_store_a),
         (v_platform_admin, 'admin', v_store_b)
@@ -426,7 +426,7 @@ BEGIN
                 v_data,
                 ARRAY[v_column],
                 to_jsonb(
-                    'R14-' || substr(p_new_id::TEXT, 1, 16)
+                    'R14-' || p_new_id::TEXT
                 ),
                 TRUE
             );
@@ -603,14 +603,7 @@ BEGIN
 
     PERFORM set_config(
         'app.r14_test_admin_a',
-        (
-            SELECT user_id::TEXT
-              FROM papelemi_engine.user_roles
-             WHERE store_id = v_store_a
-               AND role::TEXT = 'admin'
-             ORDER BY user_id
-             LIMIT 1
-        ),
+        'b14b0000-0000-4000-8000-000000000007',
         TRUE
     );
 
@@ -673,7 +666,7 @@ $$;
 
 SELECT set_config('app.current_store_id', '', TRUE);
 
-SELECT extensions.plan(18);
+SELECT extensions.plan(19);
 
 SELECT set_config(
     'request.jwt.claim.sub',
@@ -715,20 +708,13 @@ SELECT extensions.is(
     'Admin A não visualiza produtos da Loja B'
 );
 
+WITH changed AS (
+    UPDATE papelemi_engine.products SET name = name
+    WHERE id = current_setting('app.r14_test_product_b')::UUID
+    RETURNING id
+)
 SELECT extensions.is(
-    (
-        WITH changed AS (
-            UPDATE papelemi_engine.products
-               SET name = name
-             WHERE id =
-                   current_setting(
-                       'app.r14_test_product_b'
-                   )::UUID
-            RETURNING id
-        )
-        SELECT count(*) FROM changed
-    ),
-    0::BIGINT,
+    (SELECT count(*) FROM changed), 0::BIGINT,
     'Admin A não consegue alterar produto da Loja B'
 );
 
@@ -868,6 +854,20 @@ SELECT extensions.throws_ok(
     'Produto B não pode referenciar categoria da Loja A'
 );
 
+RESET ROLE;
+
+-- A role in one tenant must not grant the same role in another tenant.
+SELECT set_config('request.jwt.claim.sub', 'b14b0000-0000-4000-8000-000000000008', TRUE);
+SELECT set_config('request.jwt.claims',
+    '{"sub":"b14b0000-0000-4000-8000-000000000008","role":"authenticated","is_anonymous":false}', TRUE);
+SET LOCAL ROLE authenticated;
+WITH changed AS (
+    UPDATE papelemi_engine.products SET name=name
+    WHERE id=current_setting('app.r14_test_product_b')::UUID
+    RETURNING id
+)
+SELECT extensions.is((SELECT count(*) FROM changed), 0::BIGINT,
+    'Admin A + customer B cannot update a product in B');
 RESET ROLE;
 
 SELECT set_config(
