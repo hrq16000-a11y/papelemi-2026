@@ -105,6 +105,7 @@
 
 :root {
   --radius: 0.35rem;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --background: oklch(0.995 0.004 70);
   --foreground: oklch(0.39 0.025 235);
   --card: oklch(0.998 0.003 70);
@@ -219,4 +220,120 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .papel-cta, .papel-collection-arrow { transition: none; transform: none !important; }
+}
+
+
+/* R1 · motion editorial da Home — CSS first, sem dependência adicional. */
+@keyframes papel-home-enter {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.papel-hero-copy {
+  animation: papel-home-enter 640ms var(--ease-out) both;
+}
+
+.papel-hero-figure {
+  animation: papel-home-enter 720ms var(--ease-out) 70ms both;
+}
+
+.papel-hero-photo img {
+  transition: transform 850ms var(--ease-out);
+}
+
+.papel-collection-photo {
+  transition: transform 700ms var(--ease-out);
+}
+
+.papel-seal {
+  transition: transform 180ms ease;
+}
+
+.papel-cta svg {
+  transition: transform 160ms ease-out;
+}
+
+/* Scroll reveal progressivo: conteúdo continua visível sem JS ou sem IO. */
+.papel-home.motion-ready [data-motion-reveal] {
+  opacity: 0;
+  transform: translateY(16px);
+  transition:
+    opacity 420ms var(--ease-out),
+    transform 420ms var(--ease-out);
+}
+
+.papel-home.motion-ready [data-motion-reveal].is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Stagger curto e não uniforme, restrito às coleções editoriais. */
+.papel-collections > [data-motion-reveal]:nth-child(2) {
+  transition-delay: 45ms;
+}
+
+.papel-collections > [data-motion-reveal]:nth-child(3) {
+  transition-delay: 85ms;
+}
+
+.papel-collections > [data-motion-reveal]:nth-child(4) {
+  transition-delay: 55ms;
+}
+
+.papel-home-story > [data-motion-reveal]:nth-child(2) {
+  transition-delay: 65ms;
+}
+
+.papel-how-to-steps > [data-motion-reveal]:nth-child(2) {
+  transition-delay: 45ms;
+}
+
+.papel-how-to-steps > [data-motion-reveal]:nth-child(3) {
+  transition-delay: 80ms;
+}
+
+/* Interações de ponteiro fino apenas; toque mantém a composição estável. */
+@media (hover: hover) and (pointer: fine) {
+  .papel-hero-figure:hover .papel-hero-photo img {
+    transform: scale(1.025);
+  }
+
+  .papel-hero-figure:hover .papel-seal {
+    transform: rotate(3deg);
+  }
+
+  .papel-collection:hover .papel-collection-photo {
+    transform: scale(1.025);
+  }
+
+  .papel-cta:hover svg {
+    transform: translateX(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .papel-hero-copy,
+  .papel-hero-figure {
+    animation: none !important;
+  }
+
+  .papel-home.motion-ready [data-motion-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .papel-hero-photo img,
+  .papel-collection-photo,
+  .papel-seal,
+  .papel-cta svg {
+    transition: none !important;
+    transform: none !important;
+  }
 }
