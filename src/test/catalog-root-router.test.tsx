@@ -37,7 +37,8 @@ function makeRouter(flag: unknown, load: () => Promise<unknown>, initial = "/") 
     component: Root,
   });
   function Root() {
-    const pathname = useRouterState({ select: (state) => state.location.pathname });
+    const pathname = useRouterState({ select: (state) => flag === "true"
+      ? state.resolvedLocation?.pathname ?? state.location.pathname : state.location.pathname });
     const snapshot = root.useLoaderData();
     if (pathname.startsWith("/admin") || (flag === "true" && !isPublicCatalogPath(pathname))) return <Outlet />;
     return <RootCatalogProvider pathname={pathname} data={snapshot} flag={flag} load={load}><Probe /><Outlet /></RootCatalogProvider>;
@@ -141,21 +142,50 @@ describe("root catalog router wiring (memory routes, injected data)", () => {
     expect(name()).toBe("Sem produto");
     expect(load).toHaveBeenCalledTimes(2);
   });
-  it("does not let an older navigation replace the newest resolved route", async () => {
-    let resolveOld!: (value: ReturnType<typeof data>) => void;
-    const old = new Promise<ReturnType<typeof data>>((resolve) => { resolveOld = resolve; });
-    const load = vi.fn<() => Promise<unknown>>().mockResolvedValueOnce(data("QA A")).mockReturnValueOnce(old).mockResolvedValueOnce(data("QA newest"));
+  it("shares the pending global snapshot across racing eligible routes without committing the superseded route", async () => {
+    let resolvePending!: (value: ReturnType<typeof data>) => void;
+    const pending = new Promise<ReturnType<typeof data>>((resolve) => { resolvePending = resolve; });
+    const load = vi.fn<() => Promise<unknown>>().mockResolvedValueOnce(data("QA A")).mockReturnValueOnce(pending).mockResolvedValueOnce(data("QA fresh"));
     const router = makeRouter("true", load);
     await router.load();
     render(<RouterProvider router={router} />);
     let older: Promise<unknown> | undefined;
+    let newer: Promise<unknown> | undefined;
     await act(async () => { older = router.navigate({ to: "/loja" }); });
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
-    await act(async () => { await router.navigate({ to: "/kits" }); });
-    expect(name()).toBe("QA newest");
-    await act(async () => { resolveOld(data("QA old")); await older; });
-    expect(name()).toBe("QA newest");
+    await act(async () => { newer = router.navigate({ to: "/kits" }); });
+    // No pending route may display the prior ready result as its own.
+    expect(screen.queryByText("Loja QA")).toBeNull();
+    expect(screen.queryByText("Kits QA")).toBeNull();
+    expect(router.state.resolvedLocation?.pathname).toBe("/");
+    expect(load).toHaveBeenCalledTimes(2);
+    await act(async () => { resolvePending(data("QA shared")); await Promise.all([older, newer]); });
     expect(await screen.findByText("Kits QA")).toBeTruthy();
+    expect(screen.queryByText("Loja QA")).toBeNull();
+    expect(router.state.resolvedLocation?.pathname).toBe("/kits");
+    expect(name()).toBe("QA shared");
+    expect(load).toHaveBeenCalledTimes(2);
+    await act(async () => { await router.navigate({ to: "/termos-de-uso" }); });
+    expect(name()).toBe("QA fresh");
     expect(load).toHaveBeenCalledTimes(3);
+  });
+  it("supersedes a pending public route with admin without a new catalog request or catalog UI in admin", async () => {
+    let resolvePending!: (value: ReturnType<typeof data>) => void;
+    const pending = new Promise<ReturnType<typeof data>>((resolve) => { resolvePending = resolve; });
+    const load = vi.fn<() => Promise<unknown>>().mockResolvedValueOnce(data()).mockReturnValueOnce(pending);
+    const router = makeRouter("true", load);
+    await router.load();
+    render(<RouterProvider router={router} />);
+    let older: Promise<unknown> | undefined;
+    let admin: Promise<unknown> | undefined;
+    await act(async () => { older = router.navigate({ to: "/loja" }); });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await act(async () => { admin = router.navigate({ to: "/admin" }); });
+    expect(screen.queryByText("Loja QA")).toBeNull();
+    await act(async () => { resolvePending(data("QA canceled")); await Promise.all([older, admin]); });
+    expect(await screen.findByText("Admin QA")).toBeTruthy();
+    expect(screen.queryByTestId("name")).toBeNull();
+    expect(router.state.resolvedLocation?.pathname).toBe("/admin");
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });

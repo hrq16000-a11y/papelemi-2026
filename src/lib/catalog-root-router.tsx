@@ -6,7 +6,9 @@ import type { CatalogSnapshot } from "@/lib/catalog-state";
 type RootLoaderInput = { location: { pathname: string }; preload: boolean };
 
 /** Keep the root's loader out of speculative lanes. Blocking revalidation means
- * a newly navigated storefront never commits a stale, ready root catalog. */
+ * a newly navigated storefront does not use stale committed loader data.
+ * Overlapping navigations may share the same globally scoped in-flight read;
+ * they do not create path-specific data or send route identifiers to the loader. */
 export function rootCatalogLoaderOptions(flag: unknown, load: () => Promise<unknown>) {
   return {
     preload: false as const,

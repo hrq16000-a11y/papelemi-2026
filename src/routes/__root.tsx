@@ -134,7 +134,9 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const pathname = useRouterState({ select: (state) => isRootCatalogEnabled(ROOT_CATALOG_FLAG)
+    ? state.resolvedLocation?.pathname ?? state.location.pathname
+    : state.location.pathname });
   const loaderData = Route.useLoaderData();
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
   const excludeCatalog = isRootCatalogEnabled(ROOT_CATALOG_FLAG) && !isPublicCatalogPath(pathname);
