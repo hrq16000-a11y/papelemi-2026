@@ -1,12 +1,21 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import EmporioAdminApp from "@/emp-orio/EmporioAdminApp";
+import { lazy, Suspense, useEffect, useState } from "react";
 import "@/emp-orio/admin-theme.css";
+
+const EmporioAdminApp = lazy(() => import("@/emp-orio/EmporioAdminApp"));
+
+function AdminLoading() {
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center p-4" role="status" aria-busy="true">
+      <p className="text-sm text-muted-foreground">Carregando painel administrativo…</p>
+    </div>
+  );
+}
 
 function AdminClientOnly() {
   const [ready, setReady] = useState(false);
   useEffect(() => { setReady(true); }, []);
-  return ready ? <EmporioAdminApp /> : <div className="min-h-screen bg-background" aria-busy="true" />;
+  return ready ? <Suspense fallback={<AdminLoading />}><EmporioAdminApp /></Suspense> : <AdminLoading />;
 }
 
 export const Route = createFileRoute("/admin")({

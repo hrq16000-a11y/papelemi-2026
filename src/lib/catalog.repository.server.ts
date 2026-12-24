@@ -1,10 +1,5 @@
 import { personalizationSchema } from "@/lib/catalog-validation";
-import {
-  getCategory as getFallbackCategory,
-  getProduct as getFallbackProduct,
-  type Category,
-  type Product,
-} from "@/data/catalog";
+import type { Category, Product } from "@/data/catalog";
 import { engineAdmin } from "@/lib/engine.server";
 import type { Database as EngineDatabase } from "@/emp-orio/integrations/supabase/types";
 import type { CatalogLifecycleDatabase } from "@/lib/catalog-lifecycle.types";
@@ -160,28 +155,8 @@ export async function getPublishedCategoryFromDatabase(slug: string): Promise<Ca
   return data ? categoryFromEngineRow(data) : null;
 }
 
-// A successful database response is authoritative. Local fallback is used only
-// during a temporary engine/API outage, never when a product was unpublished.
-export async function getPublishedProductWithFallback(slug: string): Promise<Product | null> {
-  try {
-    return await getPublishedProductFromDatabase(slug);
-  } catch (error) {
-    console.error(
-      "PapeLemi engine product lookup failed; using local fallback:",
-      error instanceof Error ? error.message : "unknown catalog error",
-    );
-    return getFallbackProduct(slug) ?? null;
-  }
-}
-
-export async function getPublishedCategoryWithFallback(slug: string): Promise<Category | null> {
-  try {
-    return await getPublishedCategoryFromDatabase(slug);
-  } catch (error) {
-    console.error(
-      "PapeLemi engine category lookup failed; using local fallback:",
-      error instanceof Error ? error.message : "unknown catalog error",
-    );
-    return getFallbackCategory(slug) ?? null;
-  }
-}
+/**
+ * @deprecated Compatibility name retained for existing AI phrase consumers.
+ * This is the authoritative engine-only lookup; it never reads local fallback.
+ */
+export const getPublishedProductWithFallback = getPublishedProductFromDatabase;

@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const engine = vi.hoisted(() => ({ from: vi.fn() }));
+vi.mock("@/lib/engine.server", () => ({ engineAdmin: () => engine }));
 import {
   categoryFromEngineRow,
   productFromEngineRow,
+  getPublishedProductFromDatabase,
+  getPublishedProductWithFallback,
+  getPublishedCategoryFromDatabase,
   type PapeLemiEngineProductRow,
 } from "@/lib/catalog.repository.server";
 
@@ -96,5 +101,63 @@ describe("PapeLemi engine catalog mapping", () => {
       description: "Para guardar cada fase.",
       image: "/images/papelemi/caderneta-ursinho-clean.jpg",
     });
+  });
+});
+
+function resultQuery(data: unknown, error: { message: string } | null = null) {
+  const query = {
+    select: vi.fn(),
+    eq: vi.fn(),
+    maybeSingle: vi.fn().mockResolvedValue({ data, error }),
+  };
+  query.select.mockReturnValue(query);
+  query.eq.mockReturnValue(query);
+  return query;
+}
+
+describe("authoritative catalog detail lookup", () => {
+  beforeEach(() => { engine.from.mockReset(); });
+
+  it("reads published product and category only from the engine with eligibility filters", async () => {
+    const productQuery = resultQuery(productRow);
+    const categoryQuery = resultQuery(categoryRow);
+    engine.from.mockReturnValueOnce(productQuery).mockReturnValueOnce(categoryQuery);
+    const value = await getPublishedProductFromDatabase(productRow.slug);
+    expect(value).toMatchObject({ slug: productRow.slug, category: categoryRow.slug, published: true });
+    expect(engine.from.mock.calls).toEqual([["products"], ["categories"]]);
+    expect(productQuery.eq).toHaveBeenCalledWith("is_active", true);
+    expect(categoryQuery.eq).toHaveBeenCalledWith("is_draft", false);
+    expect(categoryQuery.eq).toHaveBeenCalledWith("is_indexed", true);
+  });
+
+  it("keeps an absent or unpublished product/category absent", async () => {
+    engine.from.mockReturnValueOnce(resultQuery(null));
+    await expect(getPublishedProductFromDatabase(productRow.slug)).resolves.toBeNull();
+    engine.from.mockReturnValueOnce(resultQuery(productRow)).mockReturnValueOnce(resultQuery(null));
+    await expect(getPublishedProductFromDatabase(productRow.slug)).resolves.toBeNull();
+    engine.from.mockReturnValueOnce(resultQuery(null));
+    await expect(getPublishedCategoryFromDatabase(categoryRow.slug)).resolves.toBeNull();
+  });
+
+  it("keeps the deprecated AI lookup name engine-only, including errors and absent products", async () => {
+    expect(getPublishedProductWithFallback).toBe(getPublishedProductFromDatabase);
+    engine.from.mockReturnValueOnce(resultQuery(productRow)).mockReturnValueOnce(resultQuery(categoryRow));
+    await expect(getPublishedProductWithFallback(productRow.slug)).resolves.toMatchObject({
+      slug: productRow.slug, category: categoryRow.slug, published: true,
+    });
+    engine.from.mockReturnValueOnce(resultQuery(null));
+    await expect(getPublishedProductWithFallback(productRow.slug)).resolves.toBeNull();
+    engine.from.mockReturnValueOnce(resultQuery(null, { message: "engine unavailable" }));
+    await expect(getPublishedProductWithFallback("caderneta-saude-ursinho-clean")).rejects.toThrow("engine unavailable");
+  });
+
+  it("propagates engine outage rather than returning a local product or category", async () => {
+    const outage = { message: "engine unavailable" };
+    engine.from.mockReturnValueOnce(resultQuery(null, outage));
+    await expect(getPublishedProductFromDatabase("caderneta-saude-ursinho-clean")).rejects.toThrow("engine unavailable");
+    engine.from.mockReturnValueOnce(resultQuery(productRow)).mockReturnValueOnce(resultQuery(null, outage));
+    await expect(getPublishedProductFromDatabase(productRow.slug)).rejects.toThrow("engine unavailable");
+    engine.from.mockReturnValueOnce(resultQuery(null, outage));
+    await expect(getPublishedCategoryFromDatabase(categoryRow.slug)).rejects.toThrow("engine unavailable");
   });
 });

@@ -4,8 +4,12 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import { toast } from "sonner";
 import { brl } from "@/data/catalog";
 import { useCart } from "@/lib/cart";
+import { useCatalog } from "@/lib/catalog-store";
+import { validateEngineRow } from "@/lib/cart-catalog-integrity";
+import { confirmedCartOverlap, confirmOrderRequest, forgetOrderRequestIfConfirmed, hashCart, persistConfirmation, persistOrderRequest, readOrderRequest, selectOrderRequest, type DecodedOrderRequest, type OrderRequestAttempt } from "@/lib/checkout-request-state";
 import { createOrder, getOrderQuote, validateCoupon } from "@/lib/shop.functions";
 import { cn } from "@/lib/utils";
+import { DeliveryMunicipalityField } from "@/components/checkout/DeliveryMunicipalityField";
 
 export const Route = createFileRoute("/checkout")({
   head: () => ({ meta: [
@@ -45,128 +49,166 @@ type CheckoutQuote = {
   shippingSelectionChanged: boolean;
 };
 
-const ORDER_REQUEST_KEY = "papelemi-order-request-v1";
-const ORDER_REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
+type QuoteRequest = {
+  enabled: boolean;
+  catalogRevision: number;
+  data: { items: Array<{ slug: string; qty: number; options: Record<string, string> }>; couponCode: string | undefined; destinationZip?: string; destinationState?: string; shippingOptionId?: string };
+};
+type QuoteState =
+  | { request: QuoteRequest; status: "loading" }
+  | { request: QuoteRequest; status: "ready"; quote: CheckoutQuote }
+  | { request: QuoteRequest; status: "error"; message: string };
+type OrderStorageState = DecodedOrderRequest | { status: "loading" };
 
-function createOrderRequestId() {
-  return crypto.randomUUID();
-}
-
-function saveOrderRequestId(id: string) {
-  try {
-    localStorage.setItem(ORDER_REQUEST_KEY, JSON.stringify({ id, createdAt: Date.now() }));
-  } catch { /* idempotency still protects repeated submits in this page session */ }
-}
-
-function loadOrderRequestId() {
-  try {
-    const raw = localStorage.getItem(ORDER_REQUEST_KEY);
-    if (raw) {
-      const saved = JSON.parse(raw) as { id?: unknown; createdAt?: unknown };
-      if (
-        typeof saved.id === "string"
-        && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved.id)
-        && typeof saved.createdAt === "number"
-        && Date.now() - saved.createdAt >= 0
-        && Date.now() - saved.createdAt < ORDER_REQUEST_TTL_MS
-      ) return saved.id;
-    }
-  } catch { /* creates a fresh request id below */ }
-  const id = createOrderRequestId();
-  saveOrderRequestId(id);
-  return id;
-}
-
-function clearOrderRequestId() {
-  try { localStorage.removeItem(ORDER_REQUEST_KEY); } catch { /* ignore unavailable storage */ }
+function completeQuote(result: CheckoutQuote, request: QuoteRequest): boolean {
+  return Boolean(result.quoteToken && Number.isFinite(result.subtotal) && Number.isFinite(result.total) && result.items.length === request.data.items.length && result.items.every((line, index) => {
+    const expected = request.data.items[index];
+    return expected && line.slug === expected.slug && line.qty === expected.qty && Number.isFinite(line.line_total);
+  }));
 }
 
 function Checkout() {
-  const { items, clear } = useCart();
+  const cart = useCart();
+  const { items, clear } = cart;
+  const catalog = useCatalog();
   const navigate = useNavigate();
   const quoteItems = useMemo(() => items.map(({ slug, qty, options }) => ({ slug, qty, options })), [items]);
-  const [quote, setQuote] = useState<CheckoutQuote | null>(null);
-  const [quoteError, setQuoteError] = useState<string | null>(null);
-  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteState, setQuoteState] = useState<QuoteState | null>(null);
   const [selectedShippingOptionId, setSelectedShippingOptionId] = useState("");
-  const [requestId, setRequestId] = useState<string | null>(null);
-  const checkoutTracked = useRef(false);
+  const [orderStorage, setOrderStorage] = useState<OrderStorageState>({ status: "loading" });
+  const submittingRef = useRef(false);
+  const completedRef = useRef(false);
 
   const [form, setForm] = useState({ name: "", email: "", phone: "", cep: "", street: "", number: "", complement: "", district: "", city: "", state: "" });
+  const [municipalityIbgeId, setMunicipalityIbgeId] = useState<number | null>(null);
   const [customerNotes, setCustomerNotes] = useState("");
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState<{ code: string; discountType: "percent" | "fixed"; discountValue: number } | null>(null);
   const [checkingCoupon, setCheckingCoupon] = useState(false);
   const [sending, setSending] = useState(false);
-  const [done, setDone] = useState<{ orderId: string; paymentReady: boolean; total: number } | null>(null);
+  const [done, setDone] = useState<{ orderId: string; paymentReady: boolean; total: number; cartCleared: boolean; markerSaved: boolean } | null>(null);
 
   const normalizedCep = form.cep.replace(/\D/g, "");
   const validCep = /^\d{8}$/.test(normalizedCep);
 
-  useEffect(() => {
-    let active = true;
-    if (!quoteItems.length) {
-      setQuote(null);
-      setQuoteError(null);
-      setQuoteLoading(false);
-      return () => { active = false; };
-    }
-    setQuoteLoading(true);
-    setQuoteError(null);
-    getOrderQuote({ data: {
+  useEffect(() => { setOrderStorage(readOrderRequest()); }, []);
+
+  const priorConfirmed = orderStorage.status === "ready" && confirmedCartOverlap(orderStorage.record, items);
+  const engine = catalog.strategy === "engine";
+  const invalidEngineRows = engine && catalog.status === "ready" && items.some((item) => {
+    const row = validateEngineRow(item, catalog.getProduct(item.slug) ?? null);
+    return !row.p || Boolean(row.validationError);
+  });
+  const engineReady = !engine || (catalog.status === "ready" && !invalidEngineRows);
+  const canQuote = !done && !priorConfirmed && cart.storageStatus === "ready" && orderStorage.status === "ready" && engineReady && quoteItems.length > 0;
+  const quoteCatalogRevision = engine ? catalog.revision : 0;
+  const quoteRequest = useMemo<QuoteRequest>(() => ({
+    enabled: canQuote,
+    catalogRevision: quoteCatalogRevision,
+    data: {
       items: quoteItems,
       couponCode: coupon?.code,
       ...(validCep ? { destinationZip: normalizedCep } : {}),
       ...(form.state.trim().length === 2 ? { destinationState: form.state.toUpperCase() } : {}),
       ...(selectedShippingOptionId ? { shippingOptionId: selectedShippingOptionId } : {}),
-    } })
+    },
+  }), [canQuote, quoteCatalogRevision, quoteItems, coupon?.code, normalizedCep, form.state, selectedShippingOptionId, validCep]);
+  const currentQuoteRequest = useRef(quoteRequest);
+  currentQuoteRequest.current = quoteRequest;
+  const submissionContext = useMemo(() => ({ form, customerNotes, acceptedPrivacy, municipalityIbgeId }), [form, customerNotes, acceptedPrivacy, municipalityIbgeId]);
+  const currentSubmissionContext = useRef(submissionContext);
+  currentSubmissionContext.current = submissionContext;
+  const currentCouponInput = useRef(couponInput);
+  currentCouponInput.current = couponInput;
+
+  const currentQuoteState = quoteState?.request === quoteRequest ? quoteState : null;
+  const quote = currentQuoteState?.status === "ready" ? currentQuoteState.quote : null;
+  const quoteError = currentQuoteState?.status === "error" ? currentQuoteState.message : null;
+  const quoteLoading = canQuote && (!currentQuoteState || currentQuoteState.status === "loading");
+  const selectedQuoteMatches = Boolean(selectedShippingOptionId && quote && quote.selectedShippingOption?.id === selectedShippingOptionId && quote.selectedShippingOptionId === selectedShippingOptionId);
+
+  useEffect(() => {
+    let active = true;
+    if (!quoteRequest.enabled) {
+      setQuoteState(null);
+      return () => { active = false; };
+    }
+    setQuoteState({ request: quoteRequest, status: "loading" });
+    getOrderQuote({ data: quoteRequest.data })
       .then((result) => {
-        if (active) {
-          setQuote(result);
-          setQuoteError(null);
-          if (selectedShippingOptionId && !result.selectedShippingOption) setSelectedShippingOptionId("");
+        if (!active || currentQuoteRequest.current !== quoteRequest) return;
+        if (!completeQuote(result, quoteRequest)) {
+          setQuoteState({ request: quoteRequest, status: "error", message: "A cotação não corresponde ao carrinho completo." });
+          return;
         }
+        setQuoteState({ request: quoteRequest, status: "ready", quote: result });
+        if (quoteRequest.data.shippingOptionId && !result.selectedShippingOption) setSelectedShippingOptionId("");
       })
       .catch((error: unknown) => {
-        if (active) {
-          setQuote(null);
-          setQuoteError(error instanceof Error ? error.message : "Não foi possível validar os produtos e o frete.");
-        }
-      })
-      .finally(() => {
-        if (active) setQuoteLoading(false);
+        if (!active || currentQuoteRequest.current !== quoteRequest) return;
+        setQuoteState({ request: quoteRequest, status: "error", message: error instanceof Error ? error.message : "Não foi possível validar os produtos e o frete." });
       });
     return () => { active = false; };
-  }, [quoteItems, coupon?.code, normalizedCep, form.state, selectedShippingOptionId, validCep]);
+  }, [quoteRequest]);
   const subtotal = quote?.subtotal ?? 0;
   const discount = quote?.discount ?? 0;
   const total = quote?.total ?? 0;
   const set = (k: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) => { const value = e.target.value; setForm((current) => ({ ...current, [k]: value })); if (k === "cep") setSelectedShippingOptionId(""); };
 
+  const couponBusy = useRef(false);
   const applyCoupon = async () => {
-    if (!couponInput.trim() || checkingCoupon) return;
+    if (!canQuote || !couponInput.trim() || couponBusy.current) return;
+    const attempt = quoteRequest;
+    const code = couponInput.trim();
+    const stillCurrent = () => currentQuoteRequest.current === attempt && currentCouponInput.current.trim() === code;
+    couponBusy.current = true;
     setCheckingCoupon(true);
     try {
-      const c = await validateCoupon({ data: { code: couponInput.trim() } });
+      const c = await validateCoupon({ data: { code } });
+      if (!stillCurrent()) return;
       if (c) { setCoupon(c); toast.success(c.discountType === "percent" ? `Cupom aplicado: ${c.discountValue}% de desconto` : `Cupom aplicado: ${brl(c.discountValue)} de desconto`); }
       else { setCoupon(null); toast.error("Cupom não encontrado ou inativo"); }
-    } catch { toast.error("Não foi possível validar o cupom"); }
-    finally { setCheckingCoupon(false); }
+    } catch {
+      if (stillCurrent()) toast.error("Não foi possível validar o cupom");
+    } finally {
+      couponBusy.current = false;
+      setCheckingCoupon(false);
+    }
   };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (sending || !items.length || !quote || quoteLoading || quoteError || !validCep || !selectedShippingOptionId || !quote.selectedShippingOption) return;
+    if (submittingRef.current || completedRef.current || !canQuote || !quote || quoteLoading || quoteError || !validCep || !selectedQuoteMatches || !quote.selectedShippingOption) return;
     if (!acceptedPrivacy) { toast.error("É necessário aceitar o uso dos dados para atendimento da encomenda."); return; }
+    if (!municipalityIbgeId) { toast.error("Selecione uma cidade e UF compatíveis na lista oficial."); return; }
+    submittingRef.current = true;
     setSending(true);
+    const attemptRequest = quoteRequest;
+    const attemptContext = submissionContext;
+    const submittedItems = items;
+    let attempt: OrderRequestAttempt | null = null;
     try {
-      const currentRequestId = requestId ?? loadOrderRequestId();
-      if (!requestId) setRequestId(currentRequestId);
+      const cartDigest = await hashCart(submittedItems);
+      if (currentQuoteRequest.current !== attemptRequest || currentSubmissionContext.current !== attemptContext) {
+        toast.error("Os dados ou as escolhas mudaram. Confira a solicitação antes de enviar novamente.");
+        return;
+      }
+      if (!cart.verifySnapshot(submittedItems)) {
+        setQuoteState(null);
+        toast.error("O carrinho salvo mudou ou está indisponível. Revise suas escolhas antes de enviar.");
+        return;
+      }
+      const saved = readOrderRequest();
+      if (saved.status !== "ready") { setOrderStorage(saved); toast.error("Não foi possível verificar a solicitação anterior."); return; }
+      attempt = selectOrderRequest(saved.record, submittedItems, cartDigest, () => crypto.randomUUID());
+      if (!attempt) { setOrderStorage(saved); return; }
+      if (!persistOrderRequest(attempt)) { setOrderStorage({ status: "unavailable" }); toast.error("Não foi possível proteger esta solicitação contra duplicidade."); return; }
+      setOrderStorage({ status: "ready", record: attempt });
       const r = await createOrder({ data: {
-        requestId: currentRequestId,
+        requestId: attempt.id,
         customer: { name: form.name, email: form.email, phone: form.phone },
-        address: { cep: form.cep, street: form.street, number: form.number, complement: form.complement, district: form.district, city: form.city, state: form.state.toUpperCase() },
+        address: { cep: form.cep, street: form.street, number: form.number, complement: form.complement, district: form.district, city: form.city, state: form.state.toUpperCase(), municipalityIbgeId },
         items: quoteItems,
         couponCode: coupon?.code,
         quoteToken: quote.quoteToken,
@@ -177,14 +219,22 @@ function Checkout() {
         customerNotes,
         acceptedPrivacy: true,
       } });
-      window.__lovableEvents?.track?.("project.order_created", { total: r.total, items: items.length, coupon: coupon?.code ?? null });
-      clearOrderRequestId();
-      setRequestId(null);
-      clear();
+      completedRef.current = true;
+      const confirmed = confirmOrderRequest(attempt, submittedItems, cartDigest);
+      const markerSaved = persistConfirmation(attempt, confirmed);
+      const cartCleared = clear(submittedItems);
+      if (cartCleared) {
+        if (markerSaved) forgetOrderRequestIfConfirmed(confirmed);
+        setOrderStorage(readOrderRequest());
+      } else {
+        setOrderStorage({ status: "ready", record: confirmed });
+      }
+      setDone({ orderId: r.orderId, paymentReady: r.paymentReady, total: r.total, cartCleared, markerSaved });
+      try { window.__lovableEvents?.track?.("project.order_created", { total: r.total, items: submittedItems.length, coupon: coupon?.code ?? null }); } catch { /* telemetry cannot invalidate a confirmed order */ }
       if (r.initPoint) { window.location.href = r.initPoint; return; }
-      setDone({ orderId: r.orderId, paymentReady: r.paymentReady, total: r.total });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Não foi possível registrar sua encomenda. Confira os dados e tente novamente.";
+      if (currentQuoteRequest.current !== attemptRequest || completedRef.current) return;
       if (message.includes("PRICE_CHANGED")) {
         try {
           const refreshed = await getOrderQuote({ data: {
@@ -194,26 +244,29 @@ function Checkout() {
             destinationState: form.state.toUpperCase(),
             shippingOptionId: selectedShippingOptionId,
           } });
-          setQuote(refreshed);
-          setQuoteError(null);
+          if (currentQuoteRequest.current !== attemptRequest) return;
+          if (!completeQuote(refreshed, attemptRequest)) {
+            setQuoteState({ request: attemptRequest, status: "error", message: "A cotação não corresponde ao carrinho completo." });
+            return;
+          }
+          setQuoteState({ request: attemptRequest, status: "ready", quote: refreshed });
           toast.error("O preço ou as condições mudaram. Atualizamos o resumo; confira os novos valores antes de enviar novamente.");
         } catch (refreshError) {
-          setQuote(null);
-          setQuoteError(refreshError instanceof Error ? refreshError.message : "Não foi possível atualizar o resumo.");
+          if (currentQuoteRequest.current !== attemptRequest) return;
+          setQuoteState({ request: attemptRequest, status: "error", message: refreshError instanceof Error ? refreshError.message : "Não foi possível atualizar o resumo." });
           toast.error("Não foi possível atualizar os valores do carrinho.");
         }
       } else if (message.includes("SHIPPING_CHANGED")) {
         setSelectedShippingOptionId("");
         toast.error("A cotação de frete mudou. Selecione novamente a opção de entrega.");
       } else if (message.includes("ORDER_REQUEST_CONFLICT")) {
-        const nextId = createOrderRequestId();
-        saveOrderRequestId(nextId);
-        setRequestId(nextId);
-        toast.error("Os dados mudaram após uma tentativa anterior. Confira o resumo e clique novamente para registrar uma nova solicitação.");
+        // A prior request may have succeeded before the browser received its response.
+        // Preserve the id and require review; never create a fresh duplicate on conflict.
+        toast.error("Os dados diferem de uma solicitação anterior. Revise o carrinho e confirme com a PapeLemi antes de enviar novamente.");
       } else {
         toast.error(message);
       }
-    } finally { setSending(false); }
+    } finally { submittingRef.current = false; setSending(false); }
   };
 
   if (done) return (
@@ -227,10 +280,34 @@ function Checkout() {
           ? "Sua encomenda foi registrada. Acompanhe os próximos passos na página do pedido."
           : "A PapeLemi confirmará disponibilidade, personalização, prazo, frete e pagamento pelo contato informado. Nenhuma cobrança foi feita nesta etapa."}
       </p>
+      {!done.cartCleared && <div role="alert" className="mt-4 text-sm text-muted-foreground">A encomenda foi registrada, mas o carrinho não foi limpo. Não envie novamente. {done.markerSaved ? "Revise as escolhas restantes." : "Não foi possível salvar a confirmação neste navegador; confira o protocolo com a PapeLemi."} <Link to="/carrinho" className="underline">Revisar carrinho</Link></div>}
       <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
         <Link to="/pedido/$id" params={{ id: done.orderId }} className="bg-primary px-7 py-3 text-sm text-primary-foreground">Acompanhar encomenda</Link>
         <Link to="/loja" className="border border-border px-7 py-3 text-sm hover:border-primary">Voltar à loja</Link>
       </div>
+    </div>
+  );
+
+  if (priorConfirmed) return (
+    <div className="mx-auto max-w-xl px-5 py-24 text-center">
+      <h1 className="font-display text-4xl">Encomenda anterior confirmada</h1>
+      <p role="alert" className="mt-3 text-sm text-muted-foreground">Alguns itens desse pedido ainda estão no carrinho. Não envie novamente. Revise e retire deliberadamente as escolhas já enviadas antes de uma nova encomenda.</p>
+      <Link to="/carrinho" className="mt-8 inline-block underline">Revisar carrinho</Link>
+    </div>
+  );
+
+  const waitingStorage = cart.storageStatus !== "ready" || orderStorage.status !== "ready";
+  const preserveLegacyEmpty = !engine && !items.length && cart.storageStatus === "loading";
+  if (!preserveLegacyEmpty && (waitingStorage || (engine && items.length > 0 && !engineReady))) return (
+    <div className="mx-auto max-w-xl px-5 py-24 text-center">
+      <h1 className="font-display text-4xl">Conferir encomenda</h1>
+      {waitingStorage ? (
+        cart.storageStatus === "loading" || orderStorage.status === "loading" ? <p role="status" className="mt-3 text-sm text-muted-foreground">Conferindo carrinho e solicitações anteriores…</p> :
+          <div role="alert" className="mt-3 text-sm text-muted-foreground"><p>Não foi possível verificar o carrinho ou a solicitação anterior. Seus itens não foram apagados.</p><button type="button" className="mt-3 underline" onClick={() => { cart.retryStorage(); setOrderStorage(readOrderRequest()); }}>Tentar novamente</button></div>
+      ) : catalog.status === "loading" ? <p role="status" className="mt-3 text-sm text-muted-foreground">Carregando catálogo…</p> :
+        catalog.status === "error" ? <div role="alert" className="mt-3 text-sm text-muted-foreground"><p>Catálogo temporariamente indisponível.</p><button type="button" className="mt-3 underline" onClick={catalog.retry}>Tentar novamente</button></div> :
+          <p role="alert" className="mt-3 text-sm text-muted-foreground">Há itens indisponíveis ou detalhes a revisar. Confira o carrinho completo antes de enviar.</p>}
+      <Link to="/carrinho" className="mt-8 inline-block underline">Revisar carrinho</Link>
     </div>
   );
 
@@ -264,8 +341,20 @@ function Checkout() {
             <label className="grid gap-1.5 text-xs font-medium sm:col-span-2">Rua / avenida<input required autoComplete="street-address" value={form.street} onChange={set("street")} maxLength={120} className={input} /></label>
             <label className="grid gap-1.5 text-xs font-medium">Número<input required value={form.number} onChange={set("number")} maxLength={20} className={input} /></label>
             <label className="grid gap-1.5 text-xs font-medium">Complemento<input value={form.complement} onChange={set("complement")} maxLength={80} className={input} /></label>
-            <label className="grid gap-1.5 text-xs font-medium">Cidade<input required autoComplete="address-level2" value={form.city} onChange={set("city")} maxLength={80} className={input} /></label>
-            <label className="grid gap-1.5 text-xs font-medium">UF<input required value={form.state} onChange={set("state")} maxLength={2} pattern="[A-Za-z]{2}" className={input} /></label>
+            <DeliveryMunicipalityField
+              city={form.city}
+              state={form.state}
+              municipalityIbgeId={municipalityIbgeId}
+              onChange={(municipality) => {
+                setForm((current) => ({
+                  ...current,
+                  city: municipality?.city ?? "",
+                  state: municipality?.state ?? "",
+                }));
+                setMunicipalityIbgeId(municipality?.id ?? null);
+                setSelectedShippingOptionId("");
+              }}
+            />
           </div>
           <label className="mt-4 grid gap-1.5 text-xs font-medium">Observações da encomenda<textarea value={customerNotes} onChange={(e) => setCustomerNotes(e.target.value)} rows={3} maxLength={1000} className={input} placeholder="Conte algo importante sobre o pedido, prazo ou entrega." /></label>
         </section>
@@ -290,10 +379,10 @@ function Checkout() {
         </li>)}</ul>}
         <div className="mt-4 flex gap-2">
           <input value={couponInput} onChange={(e) => { const value = e.target.value.toUpperCase(); setCouponInput(value); if (coupon && value.trim() !== coupon.code) setCoupon(null); }} maxLength={40} placeholder="Cupom" aria-label="Cupom" className={cn(input, "min-w-0 flex-1")} />
-          <button type="button" onClick={applyCoupon} disabled={checkingCoupon} className="inline-flex shrink-0 items-center gap-1 border border-border px-3 text-xs hover:border-primary disabled:opacity-60">{checkingCoupon ? <Loader2 className="size-4 animate-spin" /> : <Tag className="size-4" />} Aplicar</button>
+          <button type="button" onClick={applyCoupon} disabled={!canQuote || checkingCoupon} className="inline-flex shrink-0 items-center gap-1 border border-border px-3 text-xs hover:border-primary disabled:opacity-60">{checkingCoupon ? <Loader2 className="size-4 animate-spin" /> : <Tag className="size-4" />} Aplicar</button>
         </div>
         <div className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
-          <div className="flex justify-between"><span>Subtotal de referência</span><span>{brl(subtotal)}</span></div>
+          <div className="flex justify-between"><span>Subtotal de referência</span><span>{quote ? brl(subtotal) : "A conferir"}</span></div>
           <section className="mt-4 border-t border-border pt-4">
             <h3 className="text-sm font-medium">Opções de entrega</h3>
             {!validCep ? (
@@ -321,10 +410,10 @@ function Checkout() {
           </section>
           {discount > 0 && <div className="flex justify-between text-primary"><span>Cupom {quote?.couponCode}</span><span>−{brl(discount)}</span></div>}
           <div className="flex justify-between text-muted-foreground"><span>Frete</span><span>{quote?.selectedShippingOption ? (quote.selectedShippingOption.requiresConfirmation ? "A confirmar" : quote.shipping === 0 ? "Grátis" : brl(quote.shipping)) : "Selecione uma opção"}</span></div>
-          <div className="flex justify-between pt-2 text-lg font-medium"><span>Total de referência</span><span>{brl(total)}</span></div>
+          <div className="flex justify-between pt-2 text-lg font-medium"><span>Total de referência</span><span>{quote ? brl(total) : "A conferir"}</span></div>
         </div>
         <p className="mt-4 text-[10px] leading-5 text-muted-foreground">{quote?.selectedShippingOption?.requiresConfirmation ? "Esta opção é uma estimativa ou frete a combinar. A equipe confirmará o valor final antes de qualquer cobrança." : quote?.selectedShippingOption ? "A opção de entrega foi cotada para o CEP informado. Disponibilidade e prazo serão confirmados no processamento do pedido." : "Selecione uma opção de entrega para concluir a solicitação. Nenhuma cobrança é feita antes da confirmação."}</p>
-        <button type="submit" disabled={sending || !acceptedPrivacy || quoteLoading || !quote || Boolean(quoteError) || !validCep || !selectedShippingOptionId || !quote.selectedShippingOption} className="mt-5 inline-flex w-full items-center justify-center gap-2 bg-primary py-3.5 text-xs font-medium text-primary-foreground disabled:opacity-60">
+        <button type="submit" disabled={!canQuote || sending || !acceptedPrivacy || !municipalityIbgeId || quoteLoading || !quote || Boolean(quoteError) || !validCep || !selectedQuoteMatches || !quote.selectedShippingOption} className="mt-5 inline-flex w-full items-center justify-center gap-2 bg-primary py-3.5 text-xs font-medium text-primary-foreground disabled:opacity-60">
           {sending ? <><Loader2 className="size-4 animate-spin" /> Registrando encomenda…</> : quoteLoading ? "Conferindo valores…" : "Registrar solicitação"}
         </button>
         <button type="button" onClick={() => navigate({ to: "/carrinho" })} className="mt-3 w-full text-center text-xs text-muted-foreground underline">Voltar ao carrinho</button>

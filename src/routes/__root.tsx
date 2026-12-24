@@ -14,10 +14,16 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { CartProvider } from "../lib/cart";
-import { CatalogProvider } from "../lib/catalog-store";
+import { rootCatalogLoaderOptions, RootCatalogProvider } from "../lib/catalog-root-router";
+import { isPublicCatalogPath, isRootCatalogEnabled } from "../lib/catalog-root-snapshot";
+import { getCatalog } from "../lib/shop.functions";
+
 import { Header } from "../components/store/Header";
 import { Footer } from "../components/store/Footer";
 import { Toaster } from "../components/ui/sonner";
+
+// Public deployment opt-in only. No URL/search parameter can enable this.
+const ROOT_CATALOG_FLAG = import.meta.env["VITE_PAPELEMI_ENGINE_CATALOG_SSR"];
 
 function NotFoundComponent() {
   return (
@@ -80,6 +86,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  ...rootCatalogLoaderOptions(ROOT_CATALOG_FLAG, getCatalog),
   head: () => ({
     // Replace these placeholders with the app's name and description when first building the app.
     // Each content route, / included, must still set its own head(). Never add og:image or
@@ -127,21 +134,37 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const pathname = useRouterState({ select: (state) => isRootCatalogEnabled(ROOT_CATALOG_FLAG)
+    ? state.resolvedLocation?.pathname ?? state.location.pathname
+    : state.location.pathname });
+  const loaderData = Route.useLoaderData();
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
+  const excludeCatalog = isRootCatalogEnabled(ROOT_CATALOG_FLAG) && !isPublicCatalogPath(pathname);
+
+  // O motor importado possui seus próprios providers e notificações. Não
+  // iniciar o carrinho/catálogo público ao abrir uma rota administrativa.
+  if (isAdminRoute || excludeCatalog) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <div className="flex min-h-screen flex-col overflow-x-hidden">
+          <main className="flex-1"><Outlet /></main>
+        </div>
+      </QueryClientProvider>
+    );
+  }
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <CartProvider>
-        <CatalogProvider>
+        <RootCatalogProvider flag={ROOT_CATALOG_FLAG} pathname={pathname} data={loaderData} load={getCatalog}>
           <div className="flex min-h-screen flex-col overflow-x-hidden">
-            {!isAdminRoute && <Header />}
+            <Header />
             <main className="flex-1"><Outlet /></main>
-            {!isAdminRoute && <Footer />}
+            <Footer />
           </div>
           <Toaster />
-        </CatalogProvider>
+        </RootCatalogProvider>
       </CartProvider>
     </QueryClientProvider>
   );

@@ -24,7 +24,25 @@
     "src/routes/checkout.tsx",
     "src/test/cart-storage.test.ts",
     "src/test/order-integrity.test.ts",
-    "src/test/customer-summary.test.ts"
+    "src/test/customer-summary.test.ts",
+    "src/lib/catalog-store.tsx",
+    "src/lib/catalog-state.ts",
+    "src/test/catalog-store.test.tsx",
+    "src/test/catalog-state.test.ts",
+    "src/components/store/CatalogSection.tsx",
+    "src/test/catalog-storefront.test.tsx",
+    "src/components/store/CatalogNavigationState.tsx",
+    "src/components/store/RelatedProducts.tsx",
+    "src/test/catalog-shared-consumers.test.tsx",
+    "src/test/cart-hydration-engine.test.tsx",
+    "src/lib/checkout-request-state.ts",
+    "src/lib/cart-catalog-integrity.ts",
+    "src/test/checkout-engine-gates.test.tsx",
+    "src/lib/catalog-root-snapshot.ts",
+    "src/test/catalog-root-snapshot.test.tsx",
+    "src/lib/catalog-root-router.tsx",
+    "src/test/catalog-root-router.test.tsx",
+    "src/test/order-tracking.test.tsx"
   ],
   "include": [
     "src/**/*.d.ts"

@@ -58,6 +58,8 @@ import { useFormDraft } from '@/emp-orio/hooks/useFormDraft';
 import DraftStatusBadge from '@/emp-orio/components/admin/DraftStatusBadge';
 import AfterSalesRuleFields from '@/emp-orio/components/admin/AfterSalesRuleFields';
 import { defaultAfterSalesRule, followupDueAt, type AfterSalesRule } from '@/emp-orio/lib/after-sales';
+import CatalogEditorStatus from '@/emp-orio/components/admin/CatalogEditorStatus';
+import { catalogEditorState } from '@/emp-orio/lib/catalogEditor';
 
 const DEFAULT_BADGE_OVERRIDE: PdpBadgeConfig = {
   enabled: true,
@@ -74,7 +76,7 @@ const AdminProductForm = () => {
   const { id: routeParam } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { data: existingProduct, isLoading: loadingProduct } = useDbProductByIdOrSlug(routeParam);
+  const { data: existingProduct, isLoading: loadingProduct, isError: productLoadError } = useDbProductByIdOrSlug(routeParam);
   // ID interno (UUID) usado em mutations — vem do produto resolvido.
   const id = existingProduct?.id;
   const isEditing = !!routeParam;
@@ -86,17 +88,8 @@ const AdminProductForm = () => {
   const saveProduct = useSaveProductFull();
   const [afterSalesRule, setAfterSalesRule] = useState<AfterSalesRule>(defaultAfterSalesRule);
   const [useCustomAfterSales, setUseCustomAfterSales] = useState(false);
-  useEffect(() => {
-    if (!id) return;
-    let active = true;
-    void supabase.from('after_sales_rules').select('*').eq('scope_key', id).maybeSingle().then(({ data, error }) => {
-      if (!active) return;
-      if (error) { toast({ title: 'Não foi possível carregar o pós-venda', variant: 'destructive' }); return; }
-      setUseCustomAfterSales(!!data);
-      setAfterSalesRule(data ? data as AfterSalesRule : defaultAfterSalesRule);
-    });
-    return () => { active = false; };
-  }, [id]);
+  const [relatedState, setRelatedState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const saveLock = useRef(false);
 
 
   const [formData, setFormData] = useState({
@@ -211,31 +204,6 @@ const AdminProductForm = () => {
     setPersonalizationOptions(parsePersonalizationOptions((existingProduct as any).personalization_options));
     setKeywordsInput(keywords.join(', '));
 
-    // Pivôs — só carregam na hidratação inicial.
-    supabase
-      .from('product_occasions')
-      .select('occasion_id')
-      .eq('product_id', existingProduct.id)
-      .then(({ data }) => {
-        if (data) setSelectedOccasions(data.map((o) => o.occasion_id));
-      });
-
-    supabase
-      .from('product_tags')
-      .select('tag_id')
-      .eq('product_id', existingProduct.id)
-      .then(({ data }) => {
-        if (data) setSelectedTags(data.map((t) => t.tag_id));
-      });
-
-    supabase
-      .from('product_segments')
-      .select('segment_id')
-      .eq('product_id', existingProduct.id)
-      .then(({ data }) => {
-        if (data) setSelectedSegments(data.map((s) => s.segment_id));
-      });
-
     const ov = (existingProduct as any).pdp_badge_override;
     if (ov && typeof ov === 'object') {
       setBadgeOverride({ ...DEFAULT_BADGE_OVERRIDE, ...ov });
@@ -246,21 +214,58 @@ const AdminProductForm = () => {
     setShowMinQuantity((existingProduct as any).show_min_quantity === true);
   }, [existingProduct, isEditing]);
 
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    setRelatedState('loading');
+    void Promise.all([
+      supabase.from('product_occasions').select('occasion_id').eq('product_id', id),
+      supabase.from('product_tags').select('tag_id').eq('product_id', id),
+      supabase.from('product_segments').select('segment_id').eq('product_id', id),
+      supabase.from('after_sales_rules').select('*').eq('scope_key', id).maybeSingle(),
+    ]).then(([occasionsResult, tagsResult, segmentsResult, ruleResult]) => {
+      if (!active) return;
+      if (occasionsResult.error || tagsResult.error || segmentsResult.error || ruleResult.error) {
+        setRelatedState('error');
+        return;
+      }
+      setSelectedOccasions((occasionsResult.data ?? []).map((o) => o.occasion_id));
+      setSelectedTags((tagsResult.data ?? []).map((t) => t.tag_id));
+      setSelectedSegments((segmentsResult.data ?? []).map((segment) => segment.segment_id));
+      setUseCustomAfterSales(!!ruleResult.data);
+      setAfterSalesRule(ruleResult.data ? ruleResult.data as AfterSalesRule : defaultAfterSalesRule);
+      setRelatedState('ready');
+    }).catch(() => {
+      if (active) setRelatedState('error');
+    });
+    return () => { active = false; };
+  }, [id]);
+
   // ===========================================================================
   // Rascunho global: persiste formData no useDraftStore (debounce 1s) e reidrata
   // automaticamente caso o admin volte à mesma rota sem ter salvo.
   // Só ativa após a hidratação inicial (evita salvar valores em branco).
   // ===========================================================================
   const isHydrated = !isEditing || (!!existingProduct && hydratedForIdRef.current === existingProduct.id);
-  const draft = useFormDraft(formData, isHydrated);
+  const editorState = catalogEditorState({
+    editing: isEditing,
+    loading: loadingProduct,
+    error: productLoadError,
+    hasRecord: !!id,
+    hydrated: isHydrated,
+    related: relatedState,
+  });
+  const draft = useFormDraft(formData, editorState === 'ready');
 
+  const draftRestored = useRef(false);
   useEffect(() => {
-    if (!isHydrated) return;
+    if (editorState !== 'ready' || draftRestored.current) return;
+    draftRestored.current = true;
     const saved = draft.hydrate<typeof formData>();
     if (saved) setFormData(saved);
     // Roda apenas após hidratar do banco; subsequentes alterações são responsabilidade do user
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHydrated]);
+  }, [editorState]);
 
 
 
@@ -319,7 +324,8 @@ const AdminProductForm = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    if (saveLock.current || editorState !== 'ready' || (isEditing && !id)) return;
+
     if (!formData.name || !formData.slug || !formData.price) {
       toast({ title: 'Preencha os campos obrigatórios', variant: 'destructive' });
       return;
@@ -364,6 +370,7 @@ const AdminProductForm = () => {
       }
     }
 
+    saveLock.current = true;
     setIsSaving(true);
 
     try {
@@ -492,23 +499,15 @@ const AdminProductForm = () => {
           toast({ title: 'Erro ao salvar produto', variant: 'destructive' });
       }
     } finally {
+      saveLock.current = false;
       setIsSaving(false);
     }
   };
 
 
 
-  if (isEditing && loadingProduct) {
-    return (
-      <div
-        className="p-4 sm:p-6 lg:p-8 flex flex-col items-center justify-center gap-3 min-h-[40vh]"
-        aria-busy="true"
-        aria-live="polite"
-      >
-        <Loader2 className="w-8 h-8 animate-spin text-primary" aria-hidden />
-        <p className="text-sm text-muted-foreground">Carregando produto…</p>
-      </div>
-    );
+  if (editorState !== 'ready') {
+    return <CatalogEditorStatus state={editorState} noun="produto" backTo="/admin/produtos" retry={() => window.location.reload()} />;
   }
 
   return (
@@ -1524,4 +1523,8 @@ const AdminProductForm = () => {
   );
 };
 
-export default AdminProductForm;
+// A change of record (or new/edit) must not carry form state to another item.
+export default function AdminProductRoute() {
+  const { id } = useParams();
+  return <AdminProductForm key={id ?? 'new-product'} />;
+}

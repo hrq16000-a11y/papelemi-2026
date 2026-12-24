@@ -3,10 +3,14 @@ import { Menu, Search, ShoppingBag, X } from "lucide-react";
 import { useState } from "react";
 import { useCart } from "@/lib/cart";
 import { useCatalog } from "@/lib/catalog-store";
+import { CatalogNavigationState } from "@/components/store/CatalogNavigationState";
 
 export function Header() {
-  const { count } = useCart();
-  const { categories } = useCatalog();
+  const { count, storageStatus } = useCart();
+  const catalog = useCatalog();
+  const { categories } = catalog;
+  const showCount = catalog.strategy !== "engine" || storageStatus === "ready";
+  const cartLabel = showCount ? "Carrinho, " + count + " itens" : storageStatus === "loading" ? "Carregando carrinho" : "Carrinho indisponível";
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -34,9 +38,9 @@ export function Header() {
         </Link>
         <div className="flex items-center justify-self-end gap-2 md:gap-5">
           <Link to="/loja" className="hidden text-xs transition-colors hover:text-primary md:inline-flex md:items-center md:gap-1">Ver produtos <span aria-hidden="true">↗</span></Link>
-          <Link to="/carrinho" className="relative rounded-full p-2 transition-colors hover:bg-secondary" aria-label={"Carrinho, " + count + " itens"}>
+          <Link to="/carrinho" className="relative rounded-full p-2 transition-colors hover:bg-secondary" aria-label={cartLabel}>
             <ShoppingBag className="size-4" />
-            {count > 0 && <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-primary text-[9px] text-primary-foreground">{count}</span>}
+            {showCount && count > 0 && <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-primary text-[9px] text-primary-foreground">{count}</span>}
           </Link>
           <button type="button" aria-label={menuOpen ? "Fechar menu" : "Abrir menu"} aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)} className="rounded-full p-2 md:hidden">
             {menuOpen ? <X className="size-5" /> : <Menu className="size-5" />}
@@ -47,6 +51,7 @@ export function Header() {
         <Link to="/" className="transition-colors hover:text-primary">Início</Link>
         <Link to="/loja" className="transition-colors hover:text-primary">Todos os produtos</Link>
         {categories.map((c) => <Link key={c.slug} to="/categoria/$slug" params={{ slug: c.slug }} className="transition-colors hover:text-primary">{c.name}</Link>)}
+        <CatalogNavigationState catalog={catalog} />
         <Link to="/sobre" className="transition-colors hover:text-primary">Nossa história</Link>
       </nav>
       <div className="bg-cream px-3 py-1.5 text-center text-[9px] tracking-[0.1em] text-muted-foreground md:text-[10px]">Personalize o que é seu. Guarde o que importa. ♡</div>
@@ -70,6 +75,7 @@ export function Header() {
             <Link to="/" onClick={() => setMenuOpen(false)}>Início</Link>
             <Link to="/loja" onClick={() => setMenuOpen(false)}>Todos os produtos</Link>
             {categories.map((c) => <Link key={c.slug} to="/categoria/$slug" params={{ slug: c.slug }} onClick={() => setMenuOpen(false)}>{c.name}</Link>)}
+            <CatalogNavigationState catalog={catalog} />
             <Link to="/sobre" onClick={() => setMenuOpen(false)}>Nossa história</Link>
             <Link to="/personalizados" onClick={() => setMenuOpen(false)}>Personalizados</Link>
             <Link to="/kits" onClick={() => setMenuOpen(false)}>Kits</Link>

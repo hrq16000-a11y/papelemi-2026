@@ -77,11 +77,12 @@ export default function StickySaveBar({
       </div>
       <div className="flex items-center gap-2">
         {secondary && (
-          <Button variant="ghost" size="sm" onClick={secondary.onClick} disabled={saving}>
+          <Button type="button" variant="ghost" size="sm" onClick={secondary.onClick} disabled={saving}>
             {secondary.label}
           </Button>
         )}
         <Button
+          type="button"
           onClick={onSave}
           disabled={disabled || saving}
           size="sm"

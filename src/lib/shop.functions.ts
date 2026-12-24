@@ -9,6 +9,8 @@ import type { CatalogLifecycleDatabase } from "@/lib/catalog-lifecycle.types";
 import { categoryAdminSchema, productAdminSchema } from "@/lib/catalog-validation";
 import { calculateOrderTotals, prepareOrderItems, roundMoney, type OrderLineInput } from "@/lib/order-integrity";
 import { engineAdmin } from "@/lib/engine.server";
+import { resolvePapeLemiMunicipality } from "@/lib/brazilian-municipalities.server";
+import { validateCheckoutDeliveryAddress } from "@/lib/checkout-delivery-address";
 import type { PapeLemiEngineProductRow } from "@/lib/catalog.repository.server";
 
 const PUBLISHED_ORIGIN = "https://www.papelemi.com.br";
@@ -39,15 +41,54 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async () => 
 export const getCatalogProduct = createServerFn({ method: "GET" })
   .validator(z.object({ slug: z.string().trim().min(1).max(80) }))
   .handler(async ({ data }) => {
-    const { getPublishedProductWithFallback } = await import("@/lib/catalog.repository.server");
-    return getPublishedProductWithFallback(data.slug);
+    const { getPublishedProductFromDatabase } = await import("@/lib/catalog.repository.server");
+    return getPublishedProductFromDatabase(data.slug);
   });
 
 export const getCatalogCategory = createServerFn({ method: "GET" })
   .validator(z.object({ slug: z.string().trim().min(1).max(80) }))
   .handler(async ({ data }) => {
-    const { getPublishedCategoryWithFallback } = await import("@/lib/catalog.repository.server");
-    return getPublishedCategoryWithFallback(data.slug);
+    const { getPublishedCategoryFromDatabase } = await import("@/lib/catalog.repository.server");
+    return getPublishedCategoryFromDatabase(data.slug);
+  });
+
+export const getCatalogCategoryWithProducts = createServerFn({ method: "GET" })
+  .validator(z.object({ slug: z.string().trim().min(1).max(80).regex(/^[a-z0-9-]+$/) }))
+  .handler(async ({ data }) => {
+    const engine = engineAdmin();
+    const { data: category, error: categoryError } = await engine
+      .from("categories")
+      .select("*")
+      .eq("slug", data.slug)
+      .eq("is_draft", false)
+      .eq("is_indexed", true)
+      .maybeSingle();
+    if (categoryError) throw new Error("Catálogo temporariamente indisponível.");
+    if (!category) return null;
+
+    const { data: rows, error: productsError } = await engine
+      .from("products")
+      .select("*")
+      .eq("category_id", category.id)
+      .eq("is_active", true)
+      .order("name");
+    if (productsError) throw new Error("Catálogo temporariamente indisponível.");
+
+    const { categoryFromEngineRow, productFromEngineRow } = await import("@/lib/catalog.repository.server");
+    return {
+      category: categoryFromEngineRow(category),
+      products: (rows ?? []).map((row) =>
+        productFromEngineRow(row as unknown as PapeLemiEngineProductRow, category.slug)
+      ),
+    };
+  });
+
+export const getCatalogCategorySummary = createServerFn({ method: "GET" })
+  .validator(z.object({ slug: z.string().trim().min(1).max(80).regex(/^[a-z0-9-]+$/) }))
+  .handler(async ({ data }) => {
+    const { getPublishedCategoryFromDatabase } = await import("@/lib/catalog.repository.server");
+    const category = await getPublishedCategoryFromDatabase(data.slug);
+    return category ? { slug: category.slug, name: category.name } : null;
   });
 
 export const getCuratedPhrases = createServerFn({ method: "GET" }).handler(async () => {
@@ -112,12 +153,14 @@ const orderInput = quoteInput.extend({
     district: z.string().trim().min(2).max(80),
     city: z.string().trim().min(2).max(80),
     state: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "UF inválida"),
+    municipalityIbgeId: z.number().int().positive(),
   }),
   origin: z.string().url().max(200).optional(),
   customerNotes: z.string().trim().max(1000).default(""),
   acceptedPrivacy: z.literal(true),
   quoteToken: z.string().regex(/^[a-f0-9]{64}$/),
   destinationZip: z.string().trim().regex(/^\d{5}-?\d{3}$/),
+  destinationState: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "UF inválida"),
   shippingOptionId: z.string().trim().min(8).max(64),
 }).refine((input) => input.destinationZip.replace(/\D/g, "") === input.address.cep.replace(/\D/g, ""), {
   path: ["destinationZip"],
@@ -201,6 +244,7 @@ async function buildOrderQuote(input: QuoteInput) {
   };
 }
 
+// Deterministic quote fingerprint, not a keyed signature. The server rebuilds the quote before accepting it.
 async function createQuoteToken(quote: Awaited<ReturnType<typeof buildOrderQuote>>) {
   const { createHash } = await import("node:crypto");
   const payload = JSON.stringify({
@@ -251,7 +295,17 @@ function safeOrigin(origin?: string) {
 export const createOrder = createServerFn({ method: "POST" })
   .validator(orderInput)
   .handler(async ({ data: input }) => {
-    const quote = await buildOrderQuote(input);
+    const normalizedAddress = await validateCheckoutDeliveryAddress(
+      input.address,
+      input.destinationZip,
+      input.destinationState,
+      resolvePapeLemiMunicipality,
+    );
+    const quote = await buildOrderQuote({
+      ...input,
+      destinationZip: normalizedAddress.cep,
+      destinationState: normalizedAddress.state,
+    });
     if (!quote.selectedShippingOption) {
       throw new Error("Selecione uma opção de entrega antes de continuar.");
     }
@@ -264,10 +318,6 @@ export const createOrder = createServerFn({ method: "POST" })
     }
 
     const { createHash } = await import("node:crypto");
-    const normalizedAddress = {
-      ...input.address,
-      cep: input.address.cep.replace(/[^0-9]/g, ""),
-    };
     const requestHash = createHash("sha256").update(JSON.stringify({
       requestId: input.requestId,
       customer: {
