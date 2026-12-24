@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { getAiProfile, LENGTH_OPTIONS, OCCASIONS, STYLES, type StyleId } from "@/data/ai-config";
 import { type Product } from "@/data/catalog";
 import { useCatalog } from "@/lib/catalog-store";
+import { CatalogSection } from "@/components/store/CatalogSection";
 import { suggestPhrases } from "@/lib/ai.functions";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +18,30 @@ const FAV_KEY = "papelemi-frases-favoritas";
 const readFavs = (): SavedFav[] => { try { const v = JSON.parse(localStorage.getItem(FAV_KEY) ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x?.text === "string") : []; } catch { return []; } };
 const writeFavs = (f: SavedFav[]) => { try { localStorage.setItem(FAV_KEY, JSON.stringify(f.slice(0, 50))); } catch { /* ignore */ } };
 
-export function PhraseGenerator({ fixedProduct, onApply }: { fixedProduct?: Product; onApply: (p: Product, text: string, addToCart: boolean) => void }) {
+type PhraseProps = { fixedProduct?: Product; onApply: (p: Product, text: string, addToCart: boolean) => void };
+
+export function PhraseGenerator(props: PhraseProps) {
+  const catalog = useCatalog();
+  if (catalog.strategy !== "engine") return <PhraseWizard {...props} />;
+  const eligible = catalog.publishedProducts.filter((p) => aiField(p));
+  const resolved = props.fixedProduct ? eligible.find((p) => p.slug === props.fixedProduct?.slug) : undefined;
+  // A fixed product comes from its separate SSR loader. Never apply an asynchronously
+  // changed dedication field to the older product form.
+  const suppliedField = props.fixedProduct ? aiField(props.fixedProduct) : undefined;
+  const currentField = resolved ? aiField(resolved) : undefined;
+  const fixedCompatible = Boolean(suppliedField && currentField &&
+    suppliedField.key === currentField.key && suppliedField.label === currentField.label &&
+    suppliedField.maxLength === currentField.maxLength);
+  const hasItems = props.fixedProduct ? fixedCompatible : eligible.length > 0;
+  return (
+    <CatalogSection catalog={catalog} hasItems={hasItems} emptyMessage="Ainda não há produtos disponíveis para dedicatórias.">
+      <PhraseWizard key={catalog.revision + ":" + (resolved?.slug ?? "")}
+        onApply={props.onApply} {...(resolved ? { fixedProduct: resolved } : {})} />
+    </CatalogSection>
+  );
+}
+
+function PhraseWizard({ fixedProduct, onApply }: PhraseProps) {
   const run = useServerFn(suggestPhrases);
   const { publishedProducts } = useCatalog();
   const products = publishedProducts.filter((p) => aiField(p));

@@ -6,10 +6,14 @@ import { useCart } from "@/lib/cart";
 import { useCatalog } from "@/lib/catalog-store";
 
 export function ProductCard({ p }: { p: Product }) {
-  const { getCategory } = useCatalog();
+  const catalog = useCatalog();
+  const { getCategory } = catalog;
+  const engineProduct = catalog.strategy === "engine" ? catalog.getProduct(p.slug) : p;
+  const canAdd = catalog.strategy !== "engine" || (catalog.status === "ready" && Boolean(engineProduct));
   const { add } = useCart();
   const addQuickly = () => {
-    add({ slug: p.slug, qty: p.minQty ?? 1, options: {} });
+    if (!canAdd || !engineProduct) return;
+    add({ slug: engineProduct.slug, qty: engineProduct.minQty ?? 1, options: {} });
     toast.success("Adicionado ao carrinho", { description: "Você pode revisar sua seleção no carrinho." });
   };
   return (
@@ -27,8 +31,8 @@ export function ProductCard({ p }: { p: Product }) {
         </Link>
         <p className="mt-1 text-[13px] font-semibold text-foreground">{brl(p.promoPrice ?? p.price)}</p>
         <p className="mt-1 text-[10px] text-muted-foreground">Produção: {p.productionDays}*</p>
-        <button type="button" onClick={addQuickly} className="mt-3 inline-flex items-center gap-1 border-b border-primary/60 pb-1 text-[10px] text-primary transition-colors hover:border-primary hover:text-foreground">
-          Adicionar ao carrinho <Plus className="size-3" />
+        <button type="button" disabled={!canAdd} onClick={addQuickly} className={"mt-3 inline-flex items-center gap-1 border-b border-primary/60 pb-1 text-[10px] text-primary transition-colors hover:border-primary hover:text-foreground" + (!canAdd ? " disabled:opacity-60" : "")}>
+          {canAdd ? "Adicionar ao carrinho" : "Adição indisponível"} <Plus className="size-3" />
         </button>
       </div>
     </article>

@@ -6,14 +6,13 @@ import { Clock, Minus, Plus, Sparkles } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
 import { brl, type Category, type Product } from "@/data/catalog";
-import { useCatalog } from "@/lib/catalog-store";
 import { useCart } from "@/lib/cart";
 import { getCatalogCategorySummary, getCatalogProduct } from "@/lib/shop.functions";
 import { catalogUnavailableHeaders, catalogUnavailableMiddleware } from "@/lib/catalog-unavailable";
 import { aiField } from "@/lib/product-personalization";
 const PhraseGenerator = lazy(() => import("@/components/store/PhraseGenerator").then((m) => ({ default: m.PhraseGenerator })));
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { ProductGrid } from "@/components/store/ProductCard";
+import { RelatedProducts } from "@/components/store/RelatedProducts";
 
 export const Route = createFileRoute("/produto/$slug")({
   validateSearch: (s: Record<string, unknown>): { frase?: string | undefined } => ({ frase: typeof s["frase"] === "string" ? s["frase"].slice(0, 400) : undefined }),
@@ -83,7 +82,6 @@ function ProductNotFound() {
 }
 
 function ProductDetail({ p, category }: { p: Product; category: Pick<Category, "slug" | "name"> | null }) {
-  const { publishedProducts } = useCatalog();
   const { add } = useCart();
   const navigate = useNavigate();
   const [image, setImage] = useState(0);
@@ -202,7 +200,7 @@ function ProductDetail({ p, category }: { p: Product; category: Pick<Category, "
           }} /></Suspense>}
         </DialogContent>
       </Dialog>
-      <section className="mt-24"><h2 className="mb-8 text-4xl">Você também pode gostar</h2><ProductGrid items={publishedProducts.filter((x) => x.category === p.category && x.slug !== p.slug).concat(publishedProducts.filter((x) => x.bestSeller && x.slug !== p.slug)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 4)} /></section>
+      <RelatedProducts p={p} />
     </div>
   );
 }
