@@ -25,21 +25,37 @@ const LABELS: Record<string, string> = {
 
 function OrderPage() {
   const { id } = Route.useParams();
+  // A new order must never render even one frame of a previous order's status/total.
+  // Key only the tracking view; the root/cart and the route SEO are unchanged.
+  return <OrderTracking key={id} id={id} />;
+}
+
+function OrderTracking({ id }: { id: string }) {
   const [state, setState] = useState<{ status: string; total: number } | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
+    let active = true;
     let tries = 0;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
+      if (!active) return;
       try {
         const r = await getOrderStatus({ data: { orderId: id } });
+        if (!active) return;
         setState(r);
         if (r.status === "pending" && ++tries < 24) timer = setTimeout(tick, 5000);
-      } catch { setError(true); }
+      } catch {
+        if (active) setError(true);
+      }
     };
-    tick();
-    return () => clearTimeout(timer);
+    void tick();
+    return () => {
+      // A request already sent cannot be undone here; its completion must not
+      // update this view or schedule a new poll after navigation/unmount.
+      active = false;
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [id]);
 
   if (error) return (

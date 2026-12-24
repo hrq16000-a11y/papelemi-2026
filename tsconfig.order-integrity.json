@@ -41,7 +41,8 @@
     "src/lib/catalog-root-snapshot.ts",
     "src/test/catalog-root-snapshot.test.tsx",
     "src/lib/catalog-root-router.tsx",
-    "src/test/catalog-root-router.test.tsx"
+    "src/test/catalog-root-router.test.tsx",
+    "src/test/order-tracking.test.tsx"
   ],
   "include": [
     "src/**/*.d.ts"
