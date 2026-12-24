@@ -106,7 +106,7 @@ describe("root catalog router wiring (memory routes, injected data)", () => {
     await act(async () => { await router.navigate({ to: "/admin" }); });
     expect(await screen.findByText("Admin QA")).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(1);
-    await act(async () => { await router.navigate({ to: "/$" , params: { _splat: "unknown" } }); });
+    await act(async () => { router.history.push("/unknown"); });
     expect(await screen.findByText("Outro QA")).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(1);
   });

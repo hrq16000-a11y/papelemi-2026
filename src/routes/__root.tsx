@@ -23,7 +23,7 @@ import { Footer } from "../components/store/Footer";
 import { Toaster } from "../components/ui/sonner";
 
 // Public deployment opt-in only. No URL/search parameter can enable this.
-const ROOT_CATALOG_FLAG = import.meta.env.VITE_PAPELEMI_ENGINE_CATALOG_SSR;
+const ROOT_CATALOG_FLAG = import.meta.env["VITE_PAPELEMI_ENGINE_CATALOG_SSR"];
 
 function NotFoundComponent() {
   return (
