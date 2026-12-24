@@ -9,6 +9,9 @@ const api = vi.hoisted(() => ({
   notFound: vi.fn(() => Object.assign(new Error("ROUTE_NOT_FOUND"), { status: 404 })),
 }));
 
+vi.mock("@tanstack/react-start", () => ({
+  createMiddleware: () => ({ server: (handler: unknown) => handler }),
+}));
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => options,
   Link: () => null,
@@ -34,6 +37,7 @@ vi.mock("@/components/ui/dialog", () => ({
 import { Route as ProductRoute } from "../routes/produto.$slug";
 import { Route as CategoryRoute } from "../routes/categoria.$slug";
 import { Route as SitemapRoute } from "../routes/sitemap[.]xml";
+import { applyCatalogUnavailableStatus } from "./catalog-unavailable";
 
 type ProductData = { product: Product; category: Pick<Category, "slug" | "name"> | null };
 type CategoryData = { category: Category; products: Product[] };
@@ -45,6 +49,7 @@ type PublicHead = {
 type LoaderRoute<T> = {
   loader: (input: { params: { slug: string } }) => Promise<T>;
   head: (input: { loaderData?: T }) => PublicHead;
+  headers: (input: { loaderData?: T }) => HeadersInit | undefined;
 };
 
 const productRoute = ProductRoute as unknown as LoaderRoute<ProductData>;
@@ -120,10 +125,45 @@ describe("rotas públicas sobre o motor PapeLemi — R1.1", () => {
     expect(api.notFound).toHaveBeenCalledTimes(3);
   });
 
-  it("não transforma falha temporária do motor em 404", async () => {
-    api.getCatalogProduct.mockRejectedValueOnce(new Error("Catálogo temporariamente indisponível."));
-    await expect(productRoute.loader(input(product.slug))).rejects.toThrow("Catálogo temporariamente indisponível.");
+  it("marca a falha temporária do produto para 503 e não emite SEO de produto", async () => {
+    api.getCatalogProduct.mockRejectedValueOnce(new Error("engine internal fixture error"));
+    const data = await productRoute.loader(input(product.slug));
+    expect(data).toEqual({ product: null, category: null, unavailable: true });
     expect(api.notFound).not.toHaveBeenCalled();
+    const head = productRoute.head({ loaderData: data });
+    expect(head.links).toEqual([]);
+    expect(head.scripts).toEqual([]);
+    expect(head.meta).toContainEqual({ name: "robots", content: "noindex" });
+    const rendered = new Response("Catálogo temporariamente indisponível.", {
+      headers: productRoute.headers({ loaderData: data }) ?? {},
+    });
+    type RouteMiddleware = (options: { next: () => Promise<{ response: Response }> }) => Promise<{ response: Response }>;
+    const middleware = (ProductRoute as unknown as { server: { middleware: [RouteMiddleware] } }).server.middleware[0];
+    const next = vi.fn().mockResolvedValue({ response: rendered });
+    const { response } = await middleware({ next });
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Retry-After")).toBe("300");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
+    expect(response.headers.get("x-papelemi-catalog-unavailable")).toBeNull();
+    expect(await response.text()).not.toContain("engine internal fixture error");
+  });
+
+  it("não usa dados de produto quando a categoria não pode ser consultada", async () => {
+    api.getCatalogCategorySummary.mockRejectedValueOnce(new Error("engine unavailable"));
+    const data = await productRoute.loader(input(product.slug));
+    expect(data).toEqual({ product: null, category: null, unavailable: true });
+    expect(productRoute.head({ loaderData: data }).links).toEqual([]);
+  });
+
+  it("preserva respostas 200 e 404 sem marcador de indisponibilidade", async () => {
+    const data = await productRoute.loader(input(product.slug));
+    const ok = new Response("Produto publicado", { headers: productRoute.headers({ loaderData: data }) ?? {} });
+    expect(applyCatalogUnavailableStatus(ok)).toBe(ok);
+    expect(ok.status).toBe(200);
+    const missing = new Response("Produto não encontrado", { status: 404 });
+    expect(applyCatalogUnavailableStatus(missing)).toBe(missing);
   });
 
   it("carrega categoria e produtos pelo motor e gera breadcrumb da hierarquia visível", async () => {
@@ -147,6 +187,23 @@ describe("rotas públicas sobre o motor PapeLemi — R1.1", () => {
   it("retorna 404 para categoria inexistente sem recuperar catálogo de demonstração", async () => {
     api.getCatalogCategoryWithProducts.mockResolvedValueOnce(null);
     await expect(categoryRoute.loader(input(category.slug))).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("marca a indisponibilidade da categoria para 503 sem canonical nem JSON-LD", async () => {
+    api.getCatalogCategoryWithProducts.mockRejectedValueOnce(new Error("engine unavailable"));
+    const data = await categoryRoute.loader(input(category.slug));
+    expect(data).toEqual({ category: null, products: [], unavailable: true });
+    expect(api.notFound).not.toHaveBeenCalled();
+    const head = categoryRoute.head({ loaderData: data });
+    expect(head.links).toEqual([]);
+    expect(head.scripts).toEqual([]);
+    expect(head.meta).toContainEqual({ name: "robots", content: "noindex" });
+    const response = applyCatalogUnavailableStatus(new Response("Categoria temporariamente indisponível.", {
+      headers: categoryRoute.headers({ loaderData: data }) ?? {},
+    }));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex");
   });
 
   it("gera sitemap somente com rotas fixas e slugs válidos do motor, sem duplicatas", async () => {

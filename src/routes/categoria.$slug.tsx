@@ -2,15 +2,23 @@ import { publicCanonical, publicSocialMeta } from "@/lib/social-preview";
 import { breadcrumbJsonLdScript } from "@/lib/breadcrumb-jsonld";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { getCatalogCategoryWithProducts } from "@/lib/shop.functions";
+import { catalogUnavailableHeaders, catalogUnavailableMiddleware } from "@/lib/catalog-unavailable";
 import { ProductGrid } from "@/components/store/ProductCard";
 
 export const Route = createFileRoute("/categoria/$slug")({
   loader: async ({ params }) => {
     if (!/^[a-z0-9-]{1,80}$/.test(params.slug)) throw notFound();
-    const result = await getCatalogCategoryWithProducts({ data: { slug: params.slug } });
+    let result: Awaited<ReturnType<typeof getCatalogCategoryWithProducts>>;
+    try {
+      result = await getCatalogCategoryWithProducts({ data: { slug: params.slug } });
+    } catch {
+      return { category: null, products: [], unavailable: true as const };
+    }
     if (!result) throw notFound();
-    return result;
+    return { ...result, unavailable: false as const };
   },
+  headers: ({ loaderData }) => loaderData?.unavailable ? catalogUnavailableHeaders() : undefined,
+  server: { middleware: [catalogUnavailableMiddleware] },
   head: ({ loaderData: result }) => {
     const loaderData = result?.category;
     const breadcrumb = loaderData ? breadcrumbJsonLdScript([
@@ -43,6 +51,13 @@ function CategoryNotFound() {
 
 function CategoryPage() {
   const { category: c, products } = Route.useLoaderData();
+  if (!c) return (
+    <div className="mx-auto max-w-xl px-4 py-24 text-center">
+      <h1 className="text-4xl">Categoria temporariamente indisponível</h1>
+      <p className="mt-4 text-sm text-muted-foreground">Não foi possível consultar o catálogo agora. Tente novamente em alguns instantes.</p>
+      <Link to="/loja" className="mt-8 inline-block rounded-full bg-primary px-7 py-3 text-sm text-primary-foreground">Voltar à loja</Link>
+    </div>
+  );
   return (
     <div>
       <div className="mx-auto max-w-7xl px-4 pt-5 md:px-8">

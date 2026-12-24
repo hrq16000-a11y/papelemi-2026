@@ -9,6 +9,7 @@ import { brl, type Category, type Product } from "@/data/catalog";
 import { useCatalog } from "@/lib/catalog-store";
 import { useCart } from "@/lib/cart";
 import { getCatalogCategorySummary, getCatalogProduct } from "@/lib/shop.functions";
+import { catalogUnavailableHeaders, catalogUnavailableMiddleware } from "@/lib/catalog-unavailable";
 import { aiField } from "@/lib/product-personalization";
 const PhraseGenerator = lazy(() => import("@/components/store/PhraseGenerator").then((m) => ({ default: m.PhraseGenerator })));
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -18,11 +19,22 @@ export const Route = createFileRoute("/produto/$slug")({
   validateSearch: (s: Record<string, unknown>): { frase?: string | undefined } => ({ frase: typeof s["frase"] === "string" ? s["frase"].slice(0, 400) : undefined }),
   loader: async ({ params }) => {
     if (!/^[a-z0-9-]{1,80}$/.test(params.slug)) throw notFound();
-    const product = await getCatalogProduct({ data: { slug: params.slug } });
+    let product: Product | null;
+    try {
+      product = await getCatalogProduct({ data: { slug: params.slug } });
+    } catch {
+      return { product: null, category: null, unavailable: true as const };
+    }
     if (!product?.published) throw notFound();
-    const category = await getCatalogCategorySummary({ data: { slug: product.category } });
-    return { product, category };
+    try {
+      const category = await getCatalogCategorySummary({ data: { slug: product.category } });
+      return { product, category, unavailable: false as const };
+    } catch {
+      return { product: null, category: null, unavailable: true as const };
+    }
   },
+  headers: ({ loaderData }) => loaderData?.unavailable ? catalogUnavailableHeaders() : undefined,
+  server: { middleware: [catalogUnavailableMiddleware] },
   head: ({ loaderData: data }) => {
     const p = data?.product;
     const jsonLd = productJsonLdScript(p);
@@ -51,6 +63,13 @@ export const Route = createFileRoute("/produto/$slug")({
 
 function ProductPage() {
   const { product, category } = Route.useLoaderData();
+  if (!product) return (
+    <div className="mx-auto max-w-xl px-4 py-24 text-center">
+      <h1 className="text-4xl">Produto temporariamente indisponível</h1>
+      <p className="mt-4 text-sm text-muted-foreground">Não foi possível consultar o catálogo agora. Tente novamente em alguns instantes.</p>
+      <Link to="/loja" className="mt-8 inline-block rounded-full bg-primary px-7 py-3 text-sm text-primary-foreground">Voltar à loja</Link>
+    </div>
+  );
   return <ProductDetail key={product.slug} p={product} category={category} />;
 }
 

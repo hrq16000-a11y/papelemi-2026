@@ -41,15 +41,15 @@ export const getCatalog = createServerFn({ method: "GET" }).handler(async () => 
 export const getCatalogProduct = createServerFn({ method: "GET" })
   .validator(z.object({ slug: z.string().trim().min(1).max(80) }))
   .handler(async ({ data }) => {
-    const { getPublishedProductWithFallback } = await import("@/lib/catalog.repository.server");
-    return getPublishedProductWithFallback(data.slug);
+    const { getPublishedProductFromDatabase } = await import("@/lib/catalog.repository.server");
+    return getPublishedProductFromDatabase(data.slug);
   });
 
 export const getCatalogCategory = createServerFn({ method: "GET" })
   .validator(z.object({ slug: z.string().trim().min(1).max(80) }))
   .handler(async ({ data }) => {
-    const { getPublishedCategoryWithFallback } = await import("@/lib/catalog.repository.server");
-    return getPublishedCategoryWithFallback(data.slug);
+    const { getPublishedCategoryFromDatabase } = await import("@/lib/catalog.repository.server");
+    return getPublishedCategoryFromDatabase(data.slug);
   });
 
 export const getCatalogCategoryWithProducts = createServerFn({ method: "GET" })
@@ -86,8 +86,8 @@ export const getCatalogCategoryWithProducts = createServerFn({ method: "GET" })
 export const getCatalogCategorySummary = createServerFn({ method: "GET" })
   .validator(z.object({ slug: z.string().trim().min(1).max(80).regex(/^[a-z0-9-]+$/) }))
   .handler(async ({ data }) => {
-    const { getPublishedCategoryWithFallback } = await import("@/lib/catalog.repository.server");
-    const category = await getPublishedCategoryWithFallback(data.slug);
+    const { getPublishedCategoryFromDatabase } = await import("@/lib/catalog.repository.server");
+    const category = await getPublishedCategoryFromDatabase(data.slug);
     return category ? { slug: category.slug, name: category.name } : null;
   });
 
