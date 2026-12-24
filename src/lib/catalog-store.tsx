@@ -58,9 +58,11 @@ export function CatalogProvider({
   loadCatalog?: CatalogLoader;
 }) {
   const isEngine = strategy === "engine";
-  const [snapshot, setSnapshot] = useState<CatalogSnapshot>(
-    () => initialSnapshot ?? startCatalogLoad(),
-  );
+  const [catalogState, setCatalogState] = useState(() => ({
+    rootSnapshot: initialSnapshot,
+    snapshot: initialSnapshot ?? startCatalogLoad(),
+  }));
+  const { snapshot, rootSnapshot } = catalogState;
   const [legacyData, setLegacyData] = useState<CatalogData>(fallback);
   const revisionRef = useRef(snapshot.revision);
   const isEngineRef = useRef(isEngine);
@@ -68,26 +70,43 @@ export function CatalogProvider({
   const loadCatalogRef = useRef(loadCatalog);
   loadCatalogRef.current = loadCatalog;
 
+  // React discards this render and retries before committing its children. No
+  // remount/reset of a cart or checkout form is needed when router loader data
+  // changes. The source identity also invalidates old asynchronous retries.
+  if (isEngine && initialSnapshot && initialSnapshot !== rootSnapshot) {
+    const revision = Math.max(snapshot.revision, initialSnapshot.revision) + 1;
+    setCatalogState({ rootSnapshot: initialSnapshot, snapshot: { ...initialSnapshot, revision } });
+  }
+
   // Single authoritative request per attempt. The revision ref lets the pure
   // contract discard late/duplicate completions (out-of-order responses).
   const runLoad = useCallback(() => {
-    const revision = revisionRef.current + 1;
+    const revision = Math.max(revisionRef.current, snapshot.revision) + 1;
     revisionRef.current = revision;
-    setSnapshot((prev) => startCatalogLoad(prev));
+    const pending: CatalogSnapshot = { status: "loading", revision, products: [], categories: [] };
+    setCatalogState((cur) => cur.rootSnapshot === rootSnapshot ? { ...cur, snapshot: pending } : cur);
     void (async () => {
       try {
         const data = await loadCatalogRef.current();
         if (revisionRef.current !== revision) return;
-        setSnapshot((cur) => finishCatalogLoad(cur, revision, { kind: "success", data }));
+        setCatalogState((cur) => {
+          if (cur.rootSnapshot !== rootSnapshot) return cur;
+          const next = finishCatalogLoad(cur.snapshot, revision, { kind: "success", data });
+          return next === cur.snapshot ? cur : { ...cur, snapshot: next };
+        });
         if (!isEngineRef.current && data && Array.isArray(data.products) && Array.isArray(data.categories)) {
           setLegacyData(data);
         }
       } catch {
         if (revisionRef.current !== revision) return;
-        setSnapshot((cur) => finishCatalogLoad(cur, revision, { kind: "error" }));
+        setCatalogState((cur) => {
+          if (cur.rootSnapshot !== rootSnapshot) return cur;
+          const next = finishCatalogLoad(cur.snapshot, revision, { kind: "error" });
+          return next === cur.snapshot ? cur : { ...cur, snapshot: next };
+        });
       }
     })();
-  }, []);
+  }, [rootSnapshot, snapshot.revision]);
 
   useEffect(() => {
     // An SSR-resolved engine snapshot is authoritative; only fetch when loading.

@@ -37,7 +37,9 @@
     "src/test/cart-hydration-engine.test.tsx",
     "src/lib/checkout-request-state.ts",
     "src/lib/cart-catalog-integrity.ts",
-    "src/test/checkout-engine-gates.test.tsx"
+    "src/test/checkout-engine-gates.test.tsx",
+    "src/lib/catalog-root-snapshot.ts",
+    "src/test/catalog-root-snapshot.test.tsx"
   ],
   "include": [
     "src/**/*.d.ts"
