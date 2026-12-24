@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import type { Product } from "@/data/catalog";
+import { brl, type Product } from "@/data/catalog";
 import type { CatalogSnapshot } from "@/lib/catalog-state";
 import { CatalogProvider } from "@/lib/catalog-store";
 
@@ -77,6 +77,8 @@ describe("shared opt-in catalog consumers", () => {
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(button);
     expect(api.add).not.toHaveBeenCalled();
+    expect(screen.queryByText(brl(p.price))).toBeNull();
+    expect(screen.queryByText(/Produção:/)).toBeNull();
   });
   it("does not quick-add an item absent even from a ready engine snapshot", () => {
     mount(ready, <ProductCard p={{ ...p, slug: "ausente" }} />);
@@ -85,6 +87,15 @@ describe("shared opt-in catalog consumers", () => {
   });
   it("uses the authoritative minimum quantity for a valid quick-add", () => {
     mount(ready, <ProductCard p={p} />);
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar ao carrinho" }));
+    expect(api.add).toHaveBeenCalledWith({ slug: p.slug, qty: 3, options: {} });
+  });
+  it("uses the current engine display and quantity when category SSR is older", () => {
+    mount(ready, <ProductCard p={{ ...p, name: "Nome antigo QA", price: 999, minQty: 1, productionDays: "99 dias" }} />);
+    expect(screen.getByText(p.name)).toBeTruthy();
+    expect(screen.getByText(brl(p.price))).toBeTruthy();
+    expect(screen.queryByText("Nome antigo QA")).toBeNull();
+    expect(screen.queryByText(brl(999))).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Adicionar ao carrinho" }));
     expect(api.add).toHaveBeenCalledWith({ slug: p.slug, qty: 3, options: {} });
   });
