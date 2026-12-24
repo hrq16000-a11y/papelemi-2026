@@ -33,7 +33,8 @@
     "src/test/catalog-storefront.test.tsx",
     "src/components/store/CatalogNavigationState.tsx",
     "src/components/store/RelatedProducts.tsx",
-    "src/test/catalog-shared-consumers.test.tsx"
+    "src/test/catalog-shared-consumers.test.tsx",
+    "src/test/cart-hydration-engine.test.tsx"
   ],
   "include": [
     "src/**/*.d.ts"

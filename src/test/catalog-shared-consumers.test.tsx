@@ -12,7 +12,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: () => api.generate }));
 vi.mock("@/lib/ai.functions", () => ({ suggestPhrases: vi.fn() }));
-vi.mock("@/lib/cart", () => ({ useCart: () => ({ add: api.add, count: 0 }) }));
+vi.mock("@/lib/cart", () => ({ useCart: () => ({ add: api.add, count: 0, storageStatus: "ready" }) }));
 vi.mock("@/lib/shop.functions", () => ({ getCatalog: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
