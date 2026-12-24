@@ -6,7 +6,7 @@ import { renderToString } from "react-dom/server";
 import type { Product } from "@/data/catalog";
 import { CatalogProvider, useCatalog } from "@/lib/catalog-store";
 import type { CatalogSnapshot, EngineCatalogData } from "@/lib/catalog-state";
-import { isPublicCatalogPath, isRootCatalogEnabled, projectPublicCatalog, resolveRootCatalog } from "@/lib/catalog-root-snapshot";
+import { isPublicCatalogPath, isRootCatalogEnabled, loadProjectedPublicCatalog, projectPublicCatalog, resolveRootCatalog } from "@/lib/catalog-root-snapshot";
 
 vi.mock("@/lib/shop.functions", () => ({ getCatalog: vi.fn() }));
 
@@ -78,11 +78,25 @@ describe("root SSR adapter: explicit deployment flag and path allowlist", () => 
     expect(result.snapshot.products).toEqual([p]);
     expect(result.snapshot.categories).toEqual([cat]);
     expect(JSON.stringify(result)).not.toContain("SECRET");
+    // A future engine retry uses precisely the same loader projection.
+    const retryData = await loadProjectedPublicCatalog(load);
+    expect(retryData).toEqual({ products: result.snapshot.products, categories: result.snapshot.categories });
+    expect(JSON.stringify(retryData)).not.toContain("SECRET");
   });
   it("does not serialize tracking identifiers or loader errors", async () => {
-    const result = await resolveRootCatalog("/pedido/PRIVATE-QA-ID", "true", async () => { throw new Error("PRIVATE-ERROR"); });
+    const load = vi.fn(async () => { throw new Error("PRIVATE-ERROR"); });
+    const result = await resolveRootCatalog("/pedido/PRIVATE-QA-ID", "true", load);
+    expect(load).toHaveBeenCalledWith();
     expect(result).toEqual({ kind: "engine", snapshot: error });
     expect(JSON.stringify(result)).not.toContain("PRIVATE");
+  });
+  it("rejects invalid commercial fields using checkout/catalog constraints, including on retry", async () => {
+    for (const invalid of [{ price: -1 }, { price: 0 }, { price: Infinity }, { promoPrice: 30 }, { promoPrice: -1 }, { stock: -1 }, { stock: 1.5 }, { weightKg: -1 }, { heightCm: -1 }, { minQty: 0 }, { minQty: 1.5 }, { minQty: 1000 }]) {
+      const load = async () => ({ products: [{ ...p, ...invalid }], categories: [cat] });
+      expect(await resolveRootCatalog("/", "true", load)).toEqual({ kind: "engine", snapshot: error });
+      expect(await loadProjectedPublicCatalog(load)).toBeNull();
+    }
+    expect(projectPublicCatalog({ products: [{ ...p, stock: 0, weightKg: 0, widthCm: 0, minQty: 1 }], categories: [cat] })?.products[0]?.stock).toBe(0);
   });
   it("distinguishes valid empty from malformed/duplicate/orphan catalog", async () => {
     expect(await resolveRootCatalog("/", "true", async () => ({ products: [], categories: [] }))).toEqual({ kind: "engine", snapshot: empty });

@@ -26,13 +26,13 @@ export function isRootCatalogEnabled(value: unknown): boolean {
 const slug = z.string().regex(/^[a-z0-9-]{1,80}$/);
 const productSchema = z.object({
   slug, name: z.string(), category: slug, description: z.string(), images: z.array(z.string()),
-  price: z.number(), promoPrice: z.number().optional(), colors: z.array(z.string()),
+  price: z.number().positive(), promoPrice: z.number().positive().optional(), colors: z.array(z.string()),
   sizes: z.array(z.string()), finishes: z.array(z.string()), productionDays: z.string(),
-  stock: z.number().optional(), published: z.boolean(), bestSeller: z.boolean().optional(),
+  stock: z.number().int().nonnegative().optional(), published: z.boolean(), bestSeller: z.boolean().optional(),
   personalizable: z.boolean(), personalization: personalizationSchema,
-  minQty: z.number().optional(), weightKg: z.number().optional(), lengthCm: z.number().optional(),
-  widthCm: z.number().optional(), heightCm: z.number().optional(), requiresShipping: z.boolean().optional(),
-});
+  minQty: z.number().int().min(1).max(999).optional(), weightKg: z.number().nonnegative().optional(), lengthCm: z.number().nonnegative().optional(),
+  widthCm: z.number().nonnegative().optional(), heightCm: z.number().nonnegative().optional(), requiresShipping: z.boolean().optional(),
+}).refine((product) => product.promoPrice === undefined || product.promoPrice < product.price);
 const catalogSchema = z.object({
   products: z.array(productSchema),
   categories: z.array(z.object({ slug, name: z.string(), description: z.string(), image: z.string() })),
@@ -69,6 +69,11 @@ export function projectPublicCatalog(value: unknown): EngineCatalogData | null {
   return { products: products.map(publicProduct), categories };
 }
 
+/** Both root resolution and injected engine retry call this identical projection. */
+export async function loadProjectedPublicCatalog(load: () => Promise<unknown>): Promise<EngineCatalogData | null> {
+  return projectPublicCatalog(await load());
+}
+
 export type RootCatalogResult = { kind: "legacy" } | { kind: "skip" } | { kind: "engine"; snapshot: CatalogSnapshot };
 
 /** Pure/injected adapter for SSR and future router loader integration. */
@@ -77,7 +82,7 @@ export async function resolveRootCatalog(pathname: string, flag: unknown, load: 
   if (!isPublicCatalogPath(pathname)) return { kind: "skip" };
   const pending = startCatalogLoad();
   try {
-    const data = projectPublicCatalog(await load());
+    const data = await loadProjectedPublicCatalog(load);
     return { kind: "engine", snapshot: finishCatalogLoad(pending, pending.revision, { kind: "success", data }) };
   } catch {
     return { kind: "engine", snapshot: finishCatalogLoad(pending, pending.revision, { kind: "error" }) };
