@@ -73,15 +73,19 @@ export function CatalogProvider({
     const revision = revisionRef.current + 1;
     revisionRef.current = revision;
     setSnapshot((prev) => startCatalogLoad(prev));
-    loadCatalogRef
-      .current()
-      .then((data) => {
+    void (async () => {
+      try {
+        const data = await loadCatalogRef.current();
+        if (revisionRef.current !== revision) return;
         setSnapshot((cur) => finishCatalogLoad(cur, revision, { kind: "success", data }));
-        if (!isEngineRef.current && data) setLegacyData(data);
-      })
-      .catch(() => {
+        if (!isEngineRef.current && data && Array.isArray(data.products) && Array.isArray(data.categories)) {
+          setLegacyData(data);
+        }
+      } catch {
+        if (revisionRef.current !== revision) return;
         setSnapshot((cur) => finishCatalogLoad(cur, revision, { kind: "error" }));
-      });
+      }
+    })();
   }, []);
 
   useEffect(() => {

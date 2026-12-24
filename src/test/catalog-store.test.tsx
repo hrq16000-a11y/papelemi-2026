@@ -236,6 +236,30 @@ describe("catalog provider — legacy default compatibility", () => {
     expect(text("product")).toBe("none");
   });
 
+  it("never lets a stale legacy completion overwrite the newer catalog", async () => {
+    const first = makeDeferred();
+    const second = makeDeferred();
+    const loader = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(<CatalogProvider loadCatalog={loader}><Probe /></CatalogProvider>);
+    fireEvent.click(screen.getByTestId("retry"));
+    await act(async () => { second.resolve(engineData()); });
+    await waitFor(() => expect(text("product")).toBe("Produto sintético"));
+    await act(async () => {
+      first.resolve({ products: [], categories: [] });
+    });
+    expect(status()).toBe("ready");
+    expect(text("product")).toBe("Produto sintético");
+    expect(count("products")).toBe(1);
+  });
+
+  it("handles synchronous loader exceptions without surfacing an unhandled error", async () => {
+    const loader = vi.fn(() => { throw new Error("offline before promise"); });
+    renderEngine(loader);
+    await waitFor(() => expect(status()).toBe("error"));
+    expect(count("products")).toBe(0);
+    expect(count("categories")).toBe(0);
+  });
+
   it("remains usable outside a provider with a ready demo fallback and a no-op retry", () => {
     render(<Probe />);
     expect(status()).toBe("ready");

@@ -24,7 +24,11 @@
     "src/routes/checkout.tsx",
     "src/test/cart-storage.test.ts",
     "src/test/order-integrity.test.ts",
-    "src/test/customer-summary.test.ts"
+    "src/test/customer-summary.test.ts",
+    "src/lib/catalog-store.tsx",
+    "src/lib/catalog-state.ts",
+    "src/test/catalog-store.test.tsx",
+    "src/test/catalog-state.test.ts"
   ],
   "include": [
     "src/**/*.d.ts"
