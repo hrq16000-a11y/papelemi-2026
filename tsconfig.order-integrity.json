@@ -39,7 +39,9 @@
     "src/lib/cart-catalog-integrity.ts",
     "src/test/checkout-engine-gates.test.tsx",
     "src/lib/catalog-root-snapshot.ts",
-    "src/test/catalog-root-snapshot.test.tsx"
+    "src/test/catalog-root-snapshot.test.tsx",
+    "src/lib/catalog-root-router.tsx",
+    "src/test/catalog-root-router.test.tsx"
   ],
   "include": [
     "src/**/*.d.ts"
