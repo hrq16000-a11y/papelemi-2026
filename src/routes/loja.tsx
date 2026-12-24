@@ -1,6 +1,6 @@
 import { publicCanonical, publicSocialMeta } from "@/lib/social-preview";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { categories as staticCategories, finalPrice, type Product } from "@/data/catalog";
+import { finalPrice, type Product } from "@/data/catalog";
 import { useCatalog } from "@/lib/catalog-store";
 import { ProductGrid } from "@/components/store/ProductCard";
 
@@ -36,7 +36,7 @@ function Shop() {
       <div className="mt-7 flex flex-wrap items-center gap-3 border-b border-border">
         <div className="-mx-2 flex flex-1 gap-1 overflow-x-auto px-2">
           <Link to="/loja" search={{ q, sort }} className={chip(!cat)}>Todos</Link>
-          {(categories.length ? categories : staticCategories).map((c) => <Link key={c.slug} to="/loja" search={{ q, sort, cat: c.slug }} className={chip(cat === c.slug)}>{c.name}</Link>)}
+          {categories.map((c) => <Link key={c.slug} to="/loja" search={{ q, sort, cat: c.slug }} className={chip(cat === c.slug)}>{c.name}</Link>)}
         </div>
         <select aria-label="Ordenar" value={sort ?? "relevancia"} onChange={(e) => { const v = e.target.value; navigate({ to: "/loja", search: { q, cat, sort: v === "menor" || v === "maior" ? v : undefined } }); }} className="mb-2 rounded-none border border-border bg-background px-3 py-2 text-xs">
           <option value="relevancia">Relevância</option><option value="menor">Menor preço</option><option value="maior">Maior preço</option>
