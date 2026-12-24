@@ -10,7 +10,8 @@ assert.equal(process.env.SUPABASE_URL, "http://127.0.0.1:54321");
 assert.equal(process.env.SUPABASE_SERVICE_ROLE_KEY, "qa-transport-only-service-not-a-credential");
 assert.equal(process.env.SUPABASE_PUBLISHABLE_KEY, "qa-transport-only-anon-not-a-credential");
 const ledger = process.env.QA_LEDGER;
-assert.ok(ledger?.startsWith("/tmp/papelemi-transport-qa."));
+const root = process.env.QA_ROOT;
+assert.ok(root?.startsWith("/") && root.split("/").at(-1)?.startsWith("papelemi-transport-qa.") && ledger === root+"/ledger.jsonl");
 const log = record => fs.appendFileSync(ledger, JSON.stringify(record)+"\n", { mode: 0o600 });
 const catRows = categories.map((c, i) => ({
   id: "qa-category-"+(i+1), slug: c.slug, name: marker+c.name, description: c.description,

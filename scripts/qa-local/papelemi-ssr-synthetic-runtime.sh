@@ -3,10 +3,33 @@
 set -Eeuo pipefail
 set +x
 die() { echo "Synthetic transport runtime: $1" >&2; exit 1; }
-[[ "$#" == 1 && "$1" == /tmp/papelemi-transport-qa.* && "$(id -u)" != 0 ]] || die "invalid runtime invocation"
+[[ "$#" == 6 && "$(basename "$1")" == papelemi-transport-qa.* && "$2" =~ ^[0-9]+$ && "$3" =~ ^[0-9]+$ ]] || die "invalid runtime invocation"
+[[ "$(id -u)" != 0 && "$(id -u)" == "$2" && "$(id -g)" == "$3" && "$(id -G)" == "$3" ]] || die "UID/GID or supplementary groups not isolated"
+awk '$1=="Groups:" {found=1;if(NF!=1)bad=1} END {exit !(found&&!bad)}' /proc/$$/status || die "supplementary kernel groups remain"
+awk '$1 ~ /^Cap(Inh|Prm|Eff|Bnd|Amb):$/ {n++;if($2 !~ /^0+$/)bad=1} END {exit !(n==5&&!bad)}' /proc/$$/status || die "Linux capabilities remain"
+awk '$1=="NoNewPrivs:" {found=1;if($2!="1")bad=1} END {exit !(found&&!bad)}' /proc/$$/status || die "no-new-privileges missing"
+[[ "$(readlink /proc/self/ns/mnt)" != "$4" && "$(readlink /proc/self/ns/net)" != "$5" ]] || die "mount/network namespace not separate"
 [[ "$(ip -o link show | wc -l)" == 1 ]] || die "unexpected network interface"
 ip link show lo | grep -q UP || die "loopback disabled"
 if ip -4 route get 198.51.100.1 >/dev/null 2>&1 || ip -6 route get 2001:db8::1 >/dev/null 2>&1; then die "nonlocal route exists"; fi
+# No socket bridge or inherited AF_UNIX descriptor. Common host socket mounts are replaced
+# locally; known alternate privileged sockets must not be reachable. Not a hostile-code FS sandbox.
+[[ "$(readlink -f /var/run)" == /run ]] || die "unexpected /var/run alias"
+for target in /run /tmp /var/tmp /dev/shm; do
+  [[ "$(findmnt -n -o TARGET --target "$target")" == "$target" &&
+     "$(findmnt -n -o FSTYPE --target "$target")" == tmpfs &&
+     "$(cat "$target/.papelemi-qa-private-mount")" == private-qa-mount &&
+     -z "$(find "$target" -type s -print -quit)" ]] || die "private socket mount not proven"
+done
+for socket in /run/docker.sock /var/run/docker.sock /run/containerd/containerd.sock /var/run/podman/podman.sock "$6/.docker/run/docker.sock" "$6/.local/share/containers/podman/podman.sock"; do
+  [[ ! -S "$socket" || ! -w "$socket" ]] || die "host privileged socket reachable"
+done
+for fd in /proc/$$/fd/*; do
+  target="$(readlink "$fd" 2>/dev/null || true)"
+  [[ "$target" != socket:* ]] || die "inherited socket descriptor"
+done
+[[ -z "${DOCKER_HOST:-}" && -z "${CONTAINER_HOST:-}" && -z "${SSH_AUTH_SOCK:-}" && -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -z "${XDG_RUNTIME_DIR:-}" ]] || die "host socket environment remains"
+echo "Synthetic QA privilege + network preflight passed"
 export QA_ROOT="$1" QA_REPO="$1/repo" QA_LEDGER="$1/ledger.jsonl" QA_RESULT="$1/result.json" PLAYWRIGHT_BROWSERS_PATH="$1/pw" CI=true
 export SUPABASE_URL=http://127.0.0.1:54321 VITE_SUPABASE_URL=http://127.0.0.1:54321 VITE_PAPELEMI_ENGINE_CATALOG_SSR=true
 # Literal non-credentials for SDK transport only, not local or hosted keys.
