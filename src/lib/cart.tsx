@@ -8,12 +8,19 @@ type Ctx = {
   add: (i: Omit<CartItem, "id">) => boolean;
   setQty: (id: string, q: number) => boolean;
   remove: (id: string) => boolean;
-  clear: () => boolean;
+  clear: (expected?: readonly CartItem[]) => boolean;
   count: number;
   storageStatus: CartStorageStatus;
   retryStorage: () => void;
 };
 const CartCtx = createContext<Ctx | null>(null);
+function sameCartSnapshot(left: readonly CartItem[], right: readonly CartItem[]): boolean {
+  return left.length === right.length && left.every((item, index) => {
+    const other = right[index];
+    return Boolean(other && item.id === other.id && item.slug === other.slug && item.qty === other.qty &&
+      Object.keys(item.options).length === Object.keys(other.options).length && Object.entries(item.options).every(([key, value]) => other.options[key] === value));
+  });
+}
 const clampQty = (q: number) => Number.isFinite(q) ? Math.max(1, Math.min(999, Math.trunc(q))) : null;
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -87,7 +94,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return qty !== null && mutate((previous) => previous.map((i) => i.id === id ? { ...i, qty } : i));
       },
       remove: (id) => mutate((previous) => previous.filter((i) => i.id !== id)),
-      clear: () => mutate(() => []),
+      clear: (expected) => mutate((previous) => expected && !sameCartSnapshot(previous, expected) ? null : []),
     }}>{children}</CartCtx.Provider>
   );
 }

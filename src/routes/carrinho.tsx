@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Minus, Plus, Trash2 } from "lucide-react";
-import { brl, finalPrice, type Product } from "@/data/catalog";
+import { brl, finalPrice } from "@/data/catalog";
 import type { ReactNode } from "react";
 import { useCatalog } from "@/lib/catalog-store";
-import { useCart, type CartItem } from "@/lib/cart";
+import { useCart } from "@/lib/cart";
 import { aiField } from "@/lib/product-personalization";
-import { prepareOrderItems } from "@/lib/order-integrity";
+import { validateEngineRow, type CartRow } from "@/lib/cart-catalog-integrity";
 
 export const Route = createFileRoute("/carrinho")({
   head: () => ({ meta: [
@@ -16,24 +16,6 @@ export const Route = createFileRoute("/carrinho")({
   ] }),
   component: Cart,
 });
-
-type CartRow = { i: CartItem; p: Product | null; validationError?: string };
-
-function validateEngineRow(i: CartItem, p: Product | null): CartRow {
-  if (!p) return { i, p };
-  try {
-    const options = Object.entries(i.options);
-    // Match the existing checkout request envelope. Product-specific quantity,
-    // price and option validation use the same pure order contract as the server.
-    if (options.length > 23 || options.reduce((n, [key, value]) => n + key.length + value.length + 3, 0) > 1000) {
-      throw new Error("A personalização excede os limites da encomenda.");
-    }
-    prepareOrderItems([p], [i]);
-    return { i, p };
-  } catch (error) {
-    return { i, p, validationError: error instanceof Error ? error.message : "Revise os detalhes deste produto." };
-  }
-}
 
 function Cart() {
   const cart = useCart();

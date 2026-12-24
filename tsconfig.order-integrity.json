@@ -34,7 +34,10 @@
     "src/components/store/CatalogNavigationState.tsx",
     "src/components/store/RelatedProducts.tsx",
     "src/test/catalog-shared-consumers.test.tsx",
-    "src/test/cart-hydration-engine.test.tsx"
+    "src/test/cart-hydration-engine.test.tsx",
+    "src/lib/checkout-request-state.ts",
+    "src/lib/cart-catalog-integrity.ts",
+    "src/test/checkout-engine-gates.test.tsx"
   ],
   "include": [
     "src/**/*.d.ts"
