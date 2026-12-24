@@ -2,7 +2,20 @@
 
 Protocolo: PAPELEMI-LOCAL-START-QA-20261224. Esta é uma **proposta de harness não executada**, não homologação nem autorização de deploy. Somente runner GitHub-hosted Ubuntu descartável, com aprovação do coordenador. Não executar no computador pessoal, produção, runner compartilhado ou Supabase hospedado. Não há workflow novo, push trigger ou mudança de aplicação/configuração/migrations. A branch `test/**` não coincide com os triggers push existentes (`main`, `feat/**`, branch fixa de transferência). Não disparar o workflow de transferência #13: ele pode regenerar e atualizar a branch original. Vercel pode detectar branch independentemente; nenhum preview novo é solicitado manualmente.
 
-## Após revisão, execução única e pinada
+## Estágio atual: transporte sintético, sem Docker ou banco
+
+**PostgREST real bloqueado:** a revisão identificou que DNS embutido Docker (127.0.0.11) pode encaminhar queries pelo daemon host, fora do caminho de firewall inicialmente proposto. Não há prova negativa DNS externa nem prova de egress total dos containers. Os dois scripts PostgREST têm bloqueio incondicional antes de qualquer ação. Não remover sem design revisado e prova negativa em runner descartável, incluindo DNS do daemon, IPv4/IPv6, DNS direto e metadata. Não executar no computador pessoal.
+
+Primeiro validar apenas transporte sintético Start, usando módulo versionado src/data/catalog.ts convertido a formato de linhas fixture no stub loopback. Nome prefixado QA TRANSPORT e marcador privado artificial provam que SSR/hidratação recebem snapshot projetado, e não fallback. Não é PostgREST nem prova de banco/ACL/seed real.
+
+```sh
+# Após revisão do SHA e autorização do coordenador, somente GitHub-hosted Ubuntu descartável:
+PAPELEMI_RUN_SYNTHETIC_TRANSPORT_QA=1 PAPELEMI_QA_EXPECT_SHA=<40-hex-SHA-aprovado> bash scripts/qa-local/papelemi-ssr-synthetic-runner.sh
+```
+
+Launcher sintético: arquivo exact SHA, clean env/HOME para instalar deps e Chromium; nenhum runtime do repo executado fora da namespace. Namespace só loopback, app/build/browser/stub sem root; sem Supabase CLI, Docker, iptables, bridge/Unix host, provider ou segredos. Chaves-placeholder literais não são credenciais. Stub aceita somente GET de categorias/produtos de fixture engine; rejeita mutação/pedido e não implanta auth. Browser reutiliza SSR+hydration+navigation+21 routes, admin HTTP SSR apenas (sem auth simulado), exact label `synthetic-transport-not-database`. Não declara banco operacional.
+
+## Estágio futuro PostgREST — bloqueado, somente referência de projeto
 
 Preparar job temporário/revisado com checkout do **SHA exato deste harness** (`persist-credentials: false`, sem secrets de produção), Node >=22, Bun 1.3.14, Supabase CLI 3.4.0 e Docker daemon ativo. O runner requer sudo não interativo, iptables/ip6tables, unshare, ip, runuser, curl, timeout e zero containers/bridges custom ativos. O launcher instala dependências fixadas pelo lock e Chromium 1.59.0 do Playwright antes do runtime isolado; não usa API paga nem provider externo para conteúdo.
 
@@ -13,7 +26,7 @@ PAPELEMI_QA_EXPECT_SHA=<40-hex-SHA-aprovado> \
 bash scripts/qa-local/papelemi-ssr-runner.sh
 ```
 
-A forma exata do comando CLI `supabase start -x edge-runtime` deve ser suportada pelo CLI instalado (preflight confirma --exclude no help); se qualquer pré-requisito divergir, parar, não flexibilizar o gate. O script não faz `supabase link`, `db push`, login de produção, edição de migrations ou download de dados comerciais. O próprio script copia `git archive` do SHA exato para /tmp, altera somente project_id da cópia descartável e elimina tudo no fim. Migrations/replay já existentes: `supabase db reset --local --no-seed --yes`, `supabase test db`; `--no-seed` não pula seed **dentro de migrations versionadas**. A fonte local é a migration `20261125080558_seed_papelemi_original_catalog.sql` (4 categorias/8 produtos) + bridge `20261126020000_seed_papelemi_engine_with_store_data.sql`; nenhuma cópia de clientes/pedidos de produção.
+**O exemplo PostgREST permanece desabilitado no código, não executar.** A forma exata do comando CLI `supabase start -x edge-runtime` deve ser suportada pelo CLI instalado (preflight confirma --exclude no help); se qualquer pré-requisito divergir, parar, não flexibilizar o gate. O script não faz `supabase link`, `db push`, login de produção, edição de migrations ou download de dados comerciais. O próprio script copia `git archive` do SHA exato para /tmp, altera somente project_id da cópia descartável e elimina tudo no fim. Migrations/replay já existentes: `supabase db reset --local --no-seed --yes`, `supabase test db`; `--no-seed` não pula seed **dentro de migrations versionadas**. A fonte local é a migration `20261125080558_seed_papelemi_original_catalog.sql` (4 categorias/8 produtos) + bridge `20261126020000_seed_papelemi_engine_with_store_data.sql`; nenhuma cópia de clientes/pedidos de produção.
 
 ## Defesa de isolamento (a provar no primeiro run, não afirmada hoje)
 
@@ -34,4 +47,4 @@ A forma exata do comando CLI `supabase start -x edge-runtime` deve ser suportada
 
 ## Fora desta rodada e gates restantes
 
-O primeiro run pode indicar problemas reais de dependência, schema API, SSR, hidratação ou browser. Manter falha e revisar evidência; não afrouxar fence, route allowlist, status/canonical ou redirect de segurança. Não marcar homologação apenas por lint/build. Ainda faltam casos runtime de empty/outage/503/unpublished/draft/orphan com fixture descartável controlada, UI mobile/tablet/acessibilidade, admin original login/CRUD e fluxo cotação/pedido/frete/payments completamente sintéticos e isolados. Depois: paridade/ACL/exposição/seed do projeto autorizado, DB-R3 backup/rollback e autorização específica para qualquer alteração hospedada, preview protegido sem tráfego real e release somente com gates. Nenhuma dessas etapas é autorizada por este harness.
+O primeiro run sintético pode indicar problemas reais de dependência, schema API, SSR, hidratação ou browser. Manter falha e revisar evidência; não afrouxar fence, route allowlist, status/canonical ou redirect de segurança. Não marcar homologação apenas por lint/build. Ainda faltam casos runtime de empty/outage/503/unpublished/draft/orphan com fixture descartável controlada, UI mobile/tablet/acessibilidade, admin original login/CRUD e fluxo cotação/pedido/frete/payments completamente sintéticos e isolados. Depois: paridade/ACL/exposição/seed do projeto autorizado, DB-R3 backup/rollback e autorização específica para qualquer alteração hospedada, preview protegido sem tráfego real e release somente com gates. Nenhuma dessas etapas é autorizada por este harness.

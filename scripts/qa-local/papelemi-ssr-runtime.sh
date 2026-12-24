@@ -3,6 +3,8 @@
 set -Eeuo pipefail
 set +x
 die() { echo "PapeLemi isolated runtime: $1" >&2; exit 1; }
+# Independent block: the real local PostgREST mode is review-only until Docker DNS egress is proven.
+die "PostgREST runtime disabled pending separate DNS fence approval"
 [[ "$#" == 1 && "$1" == /tmp/papelemi-start-qa.*/runtime.env && "$(id -u)" != 0 ]] || die "invalid runtime invocation"
 [[ "$(ip -o link show | wc -l)" == 1 ]] || die "network namespace contains unexpected interfaces"
 ip link show lo | grep -q UP || die "loopback not enabled"

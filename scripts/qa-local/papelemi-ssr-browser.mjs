@@ -1,4 +1,4 @@
-// Actual Start HTTP response + fresh browser; only the local PostgREST-backed mode.
+// Actual Start HTTP response + fresh browser. Explicitly separate synthetic transport from local PostgREST.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,7 +6,9 @@ import { chromium } from "@playwright/test";
 
 const BASE = "http://127.0.0.1:4173";
 const { QA_LEDGER, QA_LOCAL_SERVICE_KEY, QA_REPO, QA_RESULT, PLAYWRIGHT_BROWSERS_PATH } = process.env;
-assert.equal(process.env.PAPELEMI_LOCAL_POSTGREST_PROOF, "1");
+const synthetic = process.env.PAPELEMI_SYNTHETIC_TRANSPORT_PROOF === "1";
+const postgrest = process.env.PAPELEMI_LOCAL_POSTGREST_PROOF === "1";
+assert.notEqual(synthetic, postgrest, "choose exactly one proof mode");
 assert.ok(QA_LEDGER && QA_LOCAL_SERVICE_KEY && QA_REPO && QA_RESULT);
 const fixed = ["/", "/loja", "/sobre", "/contato", "/kits", "/presentes", "/personalizados", "/politica-de-privacidade", "/termos-de-uso"];
 const categories = ["cadernetas", "planners-blocos", "mimos-lembrancas", "brindes-personalizados"];
@@ -20,22 +22,22 @@ const count = () => records().length;
 function assertPair(from, label) {
   const rows = records().slice(from);
   assert.deepEqual(rows.filter(r => r.kind === "forward").map(r => r.path).sort(), ["/rest/v1/categories", "/rest/v1/products"], label+" expected exactly one root catalog pair");
-  assert.ok(rows.every(r => r.kind === "forward" && r.schema === "papelemi_engine" && r.status >= 200 && r.status < 300), label+" rejected or non-engine request");
+  assert.ok(rows.every(r => r.kind === "forward" && r.schema === "papelemi_engine" && r.status >= 200 && r.status < 300 && (synthetic ? r.source === "synthetic-transport" : !r.source)), label+" rejected or wrong proof transport request");
 }
 function assertNoNew(from, label) { assert.equal(records().length, from, label+" made an unexpected catalog/API request"); }
 function privateSafe(text, label) {
   assert.ok(!text.includes(QA_LOCAL_SERVICE_KEY), label+" leaked local service-role key");
   // No private engine table/credential marker appears in rendered catalog payload.
-  for (const marker of ["shipping_audit_logs", "shipping_providers", "payment_events", "service_role_key", "provider_api_secret", "external_ref", "category_id"]) {
+  for (const marker of ["shipping_audit_logs", "shipping_providers", "payment_events", "service_role_key", "provider_api_secret", "external_ref", "category_id", "QA_PRIVATE_TRANSPORT_ONLY"]) {
     assert.ok(!text.includes(marker), label+" contains unexpected private identifier "+marker);
   }
 }
-const report = { mode: "local-postgrest", seedRoutes: expected.length, assertions: [] };
+const report = { mode: synthetic ? "synthetic-transport-not-database" : "local-postgrest", seedRoutes: expected.length, assertions: [] };
 let from = count();
 const response = await fetch(BASE+"/loja", { redirect: "manual" });
 assert.equal(response.status, 200);
 const html = await response.text();
-assert.match(html, /Caderneta de Saúde/);
+assert.match(html, synthetic ? /QA TRANSPORT — Caderneta de Saúde/ : /Caderneta de Saúde/);
 privateSafe(html, "SSR catalog HTML");
 assertPair(from, "direct SSR /loja");
 report.assertions.push("actual-start-ssr-single-engine-pair");
@@ -84,7 +86,9 @@ try {
   await page.getByRole("textbox", { name: "Buscar produtos" }).waitFor({ state: "visible", timeout: 15000 });
   // A real click on a React state-driven control proves hydration, not just HTML availability.
   await page.waitForTimeout(1000);
-  privateSafe(await page.content(), "hydrated catalog");
+  const hydratedHtml = await page.content();
+  if (synthetic) assert.match(hydratedHtml, /QA TRANSPORT — Caderneta de Saúde/);
+  privateSafe(hydratedHtml, "hydrated catalog");
   assertPair(from, "fresh browser SSR+hydration");
   report.assertions.push("fresh-browser-hydration-no-second-catalog");
 
@@ -96,11 +100,19 @@ try {
   report.assertions.push("navigation-revalidates-once");
 
   from = count();
-  const admin = await page.goto(BASE+"/admin/login", { waitUntil: "domcontentloaded" });
-  assert.equal(admin.status(), 200);
-  await page.getByText("Painel administrativo", { exact: false }).first().waitFor({ state: "visible", timeout: 15000 });
-  assertNoNew(from, "admin SSR/hydration");
-  report.assertions.push("admin-no-catalog-request");
+  if (synthetic) {
+    // Transport stub deliberately does not simulate auth. Verify actual admin entry SSR, not login.
+    const admin = await fetch(BASE+"/admin/login", { redirect: "manual" });
+    assert.equal(admin.status, 200);
+    assert.match(await admin.text(), /Painel administrativo/);
+    assertNoNew(from, "admin SSR (synthetic transport; no login)");
+  } else {
+    const admin = await page.goto(BASE+"/admin/login", { waitUntil: "domcontentloaded" });
+    assert.equal(admin.status(), 200);
+    await page.getByText("Painel administrativo", { exact: false }).first().waitFor({ state: "visible", timeout: 15000 });
+    assertNoNew(from, "admin SSR/hydration");
+  }
+  report.assertions.push(synthetic ? "admin-ssr-no-catalog-no-auth-simulated" : "admin-no-catalog-request");
 
   const afterAdmin = count();
   const missing = await fetch(BASE+"/qa-nao-existe", { redirect: "manual" });
@@ -133,5 +145,5 @@ try {
   assert.ok(records().every(r => r.kind === "forward"), "local proxy rejected or failed a request");
   report.assertions.push("no-proxy-rejections-browser-external-or-service-key-leaks");
   fs.writeFileSync(QA_RESULT, JSON.stringify(report, null, 2)+"\n", { mode: 0o600 });
-  console.log("PAPELEMI_LOCAL_POSTGREST_SSR_QA_PASS", report.assertions.length);
+  console.log(synthetic ? "PAPELEMI_SYNTHETIC_TRANSPORT_SSR_QA_PASS_NOT_DATABASE" : "PAPELEMI_LOCAL_POSTGREST_SSR_QA_PASS", report.assertions.length);
 } finally { await ctx.close(); await browser.close(); }

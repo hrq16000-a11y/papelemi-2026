@@ -3,6 +3,9 @@
 set -Eeuo pipefail
 set +x
 die() { printf 'PapeLemi QA preflight: %s\n' "$1" >&2; exit 1; }
+# BLOCKED: Docker embedded DNS can be forwarded by the host daemon. Do not execute this draft
+# until an independent negative DNS egress proof and reviewed runner design exist.
+die "PostgREST mode disabled pending Docker embedded DNS egress proof; use synthetic transport draft instead"
 [[ "${PAPELEMI_RUN_LOCAL_SSR_QA:-}" == 1 && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || die "requires explicit opt-in on a GitHub-hosted Linux runner"
 [[ "$(id -u)" != 0 && -n "${PAPELEMI_QA_EXPECT_SHA:-}" ]] || die "must be unprivileged and pin reviewed SHA"
 [[ "$PAPELEMI_QA_EXPECT_SHA" =~ ^[a-f0-9]{40}$ && "$(git rev-parse HEAD)" == "$PAPELEMI_QA_EXPECT_SHA" ]] || die "checkout SHA mismatch"
