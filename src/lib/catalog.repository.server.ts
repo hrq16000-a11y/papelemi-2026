@@ -154,3 +154,9 @@ export async function getPublishedCategoryFromDatabase(slug: string): Promise<Ca
   if (error) throw new Error(error.message);
   return data ? categoryFromEngineRow(data) : null;
 }
+
+/**
+ * @deprecated Compatibility name retained for existing AI phrase consumers.
+ * This is the authoritative engine-only lookup; it never reads local fallback.
+ */
+export const getPublishedProductWithFallback = getPublishedProductFromDatabase;

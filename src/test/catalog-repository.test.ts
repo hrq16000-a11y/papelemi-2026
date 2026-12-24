@@ -5,6 +5,7 @@ import {
   categoryFromEngineRow,
   productFromEngineRow,
   getPublishedProductFromDatabase,
+  getPublishedProductWithFallback,
   getPublishedCategoryFromDatabase,
   type PapeLemiEngineProductRow,
 } from "@/lib/catalog.repository.server";
@@ -136,6 +137,18 @@ describe("authoritative catalog detail lookup", () => {
     await expect(getPublishedProductFromDatabase(productRow.slug)).resolves.toBeNull();
     engine.from.mockReturnValueOnce(resultQuery(null));
     await expect(getPublishedCategoryFromDatabase(categoryRow.slug)).resolves.toBeNull();
+  });
+
+  it("keeps the deprecated AI lookup name engine-only, including errors and absent products", async () => {
+    expect(getPublishedProductWithFallback).toBe(getPublishedProductFromDatabase);
+    engine.from.mockReturnValueOnce(resultQuery(productRow)).mockReturnValueOnce(resultQuery(categoryRow));
+    await expect(getPublishedProductWithFallback(productRow.slug)).resolves.toMatchObject({
+      slug: productRow.slug, category: categoryRow.slug, published: true,
+    });
+    engine.from.mockReturnValueOnce(resultQuery(null));
+    await expect(getPublishedProductWithFallback(productRow.slug)).resolves.toBeNull();
+    engine.from.mockReturnValueOnce(resultQuery(null, { message: "engine unavailable" }));
+    await expect(getPublishedProductWithFallback("caderneta-saude-ursinho-clean")).rejects.toThrow("engine unavailable");
   });
 
   it("propagates engine outage rather than returning a local product or category", async () => {
