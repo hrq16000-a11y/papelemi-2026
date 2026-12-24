@@ -33,7 +33,10 @@ function Personalizados() {
         <PhraseGenerator onApply={(p, text, toCart) => {
           const f = aiField(p);
           if (toCart && f) {
-            add({ slug: p.slug, qty: p.minQty ?? 1, options: { Cor: p.colors[0] ?? "", Tamanho: p.sizes[0] ?? "", Acabamento: p.finishes[0] ?? "", [f.label]: text } });
+            if (add({ slug: p.slug, qty: p.minQty ?? 1, options: { Cor: p.colors[0] ?? "", Tamanho: p.sizes[0] ?? "", Acabamento: p.finishes[0] ?? "", [f.label]: text } }) === false) {
+              toast.error("Não foi possível atualizar o carrinho. Tente novamente.");
+              return;
+            }
             toast.success("Adicionado ao carrinho com sua dedicatória");
             navigate({ to: "/carrinho" });
           } else navigate({ to: "/produto/$slug", params: { slug: p.slug }, search: { frase: text } });

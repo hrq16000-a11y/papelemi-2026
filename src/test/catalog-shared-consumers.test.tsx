@@ -5,7 +5,7 @@ import { brl, type Product } from "@/data/catalog";
 import type { CatalogSnapshot } from "@/lib/catalog-state";
 import { CatalogProvider } from "@/lib/catalog-store";
 
-const api = vi.hoisted(() => ({ add: vi.fn(), generate: vi.fn(), navigate: vi.fn() }));
+const api = vi.hoisted(() => ({ add: vi.fn(), generate: vi.fn(), navigate: vi.fn(), toastSuccess: vi.fn(), toastError: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, ...p }: { children: ReactNode; className?: string; "aria-label"?: string }) => <a href="#" className={p.className} aria-label={p["aria-label"]}>{children}</a>,
   useNavigate: () => api.navigate,
@@ -14,7 +14,7 @@ vi.mock("@tanstack/react-start", () => ({ useServerFn: () => api.generate }));
 vi.mock("@/lib/ai.functions", () => ({ suggestPhrases: vi.fn() }));
 vi.mock("@/lib/cart", () => ({ useCart: () => ({ add: api.add, count: 0, storageStatus: "ready" }) }));
 vi.mock("@/lib/shop.functions", () => ({ getCatalog: vi.fn() }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: api.toastSuccess, error: api.toastError } }));
 
 import { Header } from "@/components/store/Header";
 import { Footer } from "@/components/store/Footer";
@@ -98,6 +98,13 @@ describe("shared opt-in catalog consumers", () => {
     expect(screen.queryByText(brl(999), { normalizer: (text) => text })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Adicionar ao carrinho" }));
     expect(api.add).toHaveBeenCalledWith({ slug: p.slug, qty: 3, options: {} });
+  });
+  it("reports the failed quick-add rather than a false success", () => {
+    api.add.mockReturnValueOnce(false);
+    mount(ready, <ProductCard p={p} />);
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar ao carrinho" }));
+    expect(api.toastError).toHaveBeenCalledTimes(1);
+    expect(api.toastSuccess).not.toHaveBeenCalled();
   });
   it("does not hide the legacy quick-add", () => {
     render(<CatalogProvider loadCatalog={never}><ProductCard p={p} /></CatalogProvider>);

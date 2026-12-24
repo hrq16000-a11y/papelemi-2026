@@ -103,7 +103,10 @@ function ProductDetail({ p, category }: { p: Product; category: Pick<Category, "
   const addToCart = (current: Record<string, string>) => {
     const options: Record<string, string> = { Cor: color, Tamanho: size, Acabamento: finish };
     p.personalization.forEach((o) => { const v = current[o.key]; if (v) options[o.label] = v; });
-    add({ slug: p.slug, qty, options });
+    if (add({ slug: p.slug, qty, options }) === false) {
+      toast.error("Não foi possível atualizar o carrinho. Tente novamente.");
+      return;
+    }
     toast.success("Adicionado ao carrinho", { action: { label: "Ver carrinho", onClick: () => navigate({ to: "/carrinho" }) } });
   };
   const submit = (e: React.FormEvent) => { e.preventDefault(); addToCart(opts); };

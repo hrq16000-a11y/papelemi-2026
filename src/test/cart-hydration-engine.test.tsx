@@ -8,24 +8,37 @@ import { CartProvider, useCart, type CartItem } from "@/lib/cart";
 import { CatalogProvider } from "@/lib/catalog-store";
 import type { CatalogSnapshot } from "@/lib/catalog-state";
 
+const api = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), navigate: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: unknown) => options,
+  createFileRoute: () => (options: Record<string, unknown>) => ({ ...options, useLoaderData: () => ({ product, category: null }), useSearch: () => ({}) }),
+  notFound: vi.fn(),
   Link: ({ to, children, ...p }: { to: string; children: ReactNode; className?: string; "aria-label"?: string }) =>
     <a href={to} className={p.className} aria-label={p["aria-label"]}>{children}</a>,
-  useNavigate: () => vi.fn(),
+  useNavigate: () => api.navigate,
 }));
-vi.mock("@/lib/shop.functions", () => ({ getCatalog: vi.fn() }));
+vi.mock("@/lib/shop.functions", () => ({ getCatalog: vi.fn(), getCatalogProduct: vi.fn(), getCatalogCategorySummary: vi.fn() }));
+vi.mock("@tanstack/react-start", () => ({ createMiddleware: () => ({ server: (handler: unknown) => handler }) }));
+vi.mock("sonner", () => ({ toast: { success: api.success, error: api.error } }));
+vi.mock("@/components/ui/dialog", () => ({ Dialog: () => null, DialogContent: () => null, DialogTitle: () => null, DialogDescription: () => null }));
+vi.mock("@/components/store/PhraseGenerator", () => ({
+  aiField: () => ({ key: "frase", label: "Dedicatória" }),
+  PhraseGenerator: ({ onApply }: { onApply: (p: Product, text: string, add: boolean) => void }) => <button type="button" onClick={() => onApply(product, "Lembrança QA", true)}>Aplicar proposta QA</button>,
+}));
 
 import { Route } from "@/routes/carrinho";
+import { Route as ProductRoute } from "@/routes/produto.$slug";
+import { Route as PersonalizedRoute } from "@/routes/personalizados";
 import { Header } from "@/components/store/Header";
 const CartPage = (Route as unknown as { component: ComponentType }).component;
+const ProductPage = (ProductRoute as unknown as { component: ComponentType }).component;
+const PersonalizedPage = (PersonalizedRoute as unknown as { component: ComponentType }).component;
 
 const line: CartItem = { id: "linha-qa-1", slug: "produto-qa", qty: 2, options: { "Dedicatória": "Lembrança QA" } };
 const missing: CartItem = { id: "linha-qa-2", slug: "ausente-qa", qty: 1, options: { Cor: "Azul" } };
 const product: Product = {
   slug: line.slug, name: "Produto sintético QA", category: "qa", description: "Fixture",
   images: ["/qa.webp"], price: 30, colors: [], sizes: [], finishes: [], productionDays: "10 dias",
-  published: true, personalizable: false, personalization: [],
+  published: true, personalizable: true, personalization: [{ type: "text", key: "frase", label: "Dedicatória", ai: true, maxLength: 140 }],
 };
 const data = { products: [product], categories: [{ slug: "qa", name: "Coleção QA", description: "Fixture", image: "/qa.webp" }] };
 const ready: CatalogSnapshot = { status: "ready", revision: 1, ...data };
@@ -50,7 +63,7 @@ function EarlyAdd() {
   useLayoutEffect(() => { add({ slug: "cedo-qa", qty: 1, options: {} }); }, []); // mount before provider passive hydration
   return <Probe />;
 }
-beforeEach(() => localStorage.clear());
+beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("integridade da hidratação e armazenamento do carrinho", () => {
@@ -177,6 +190,64 @@ describe("carrinho engine utiliza somente catálogo autorizado", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: "Solicitar encomenda" })).toBeTruthy());
     expect(screen.getAllByText(brl(60), { normalizer: (text) => text })).toHaveLength(2);
     expect(stored()).toEqual({ status: "ready", items: [line] });
+  });
+  it("blocks valid slug when the authoritative minimum quantity changed", () => {
+    store([line]);
+    mount({ ...ready, products: [{ ...product, minQty: 3 }] });
+    expect(screen.getByText(/quantidade mínima é de 3/)).toBeTruthy();
+    expect(screen.getByText("Lembrança QA")).toBeTruthy();
+    assertNoTotal();
+    expect(screen.queryByText(brl(60), { normalizer: (text) => text })).toBeNull();
+    expect(stored()).toEqual({ status: "ready", items: [line] });
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar quantidade" }));
+    expect(screen.getByRole("link", { name: "Solicitar encomenda" })).toBeTruthy();
+  });
+  it("blocks valid slug if saved variations or personalizations no longer match", () => {
+    const badLine = { ...line, options: { ...line.options, Cor: "Cor antiga" } };
+    store([badLine]);
+    mount({ ...ready, products: [{ ...product, colors: ["Azul"] }] });
+    expect(screen.getByText(/opção de cor não está disponível/)).toBeTruthy();
+    expect(screen.getByText("Cor antiga")).toBeTruthy();
+    assertNoTotal();
+    expect(stored()).toEqual({ status: "ready", items: [badLine] });
+  });
+  it("does not display an invalid authoritative price or permit partial checkout", () => {
+    store([line]);
+    mount({ ...ready, products: [{ ...product, price: 0 }] });
+    expect(screen.getByText(/Preço inválido cadastrado/)).toBeTruthy();
+    expect(screen.queryByText(brl(0), { normalizer: (text) => text })).toBeNull();
+    assertNoTotal();
+  });
+  it("ProductDetail does not report success if stored cart rejects an add", () => {
+    const raw = "{corrompido";
+    localStorage.setItem(CART_STORAGE_KEY, raw);
+    mount(ready, <ProductPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Adicionar ao carrinho/ }));
+    expect(api.error).toHaveBeenCalledTimes(1);
+    expect(api.success).not.toHaveBeenCalled();
+    expect(api.navigate).not.toHaveBeenCalled();
+    expect(localStorage.getItem(CART_STORAGE_KEY)).toBe(raw);
+  });
+  it("Personalizados does not navigate or report success when add fails", () => {
+    const raw = "{corrompido";
+    localStorage.setItem(CART_STORAGE_KEY, raw);
+    mount(ready, <PersonalizedPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar proposta QA" }));
+    expect(api.error).toHaveBeenCalledTimes(1);
+    expect(api.success).not.toHaveBeenCalled();
+    expect(api.navigate).not.toHaveBeenCalled();
+    expect(localStorage.getItem(CART_STORAGE_KEY)).toBe(raw);
+  });
+  it("Personalizados retains legacy successful add and navigation", () => {
+    render(<CartProvider><CatalogProvider loadCatalog={never}><PersonalizedPage /></CatalogProvider></CartProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar proposta QA" }));
+    expect(api.error).not.toHaveBeenCalled();
+    expect(api.success).toHaveBeenCalledTimes(1);
+    expect(api.navigate).toHaveBeenCalledWith({ to: "/carrinho" });
+    const current = stored();
+    expect(current.status).toBe("ready");
+    if (current.status !== "ready") throw new Error("unexpected corrupt storage");
+    expect(current.items[0]?.options["Dedicatória"]).toBe("Lembrança QA");
   });
   it("preserves the legacy empty presentation until activation", () => {
     store([missing]);

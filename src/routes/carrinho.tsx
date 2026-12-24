@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { useCatalog } from "@/lib/catalog-store";
 import { useCart, type CartItem } from "@/lib/cart";
 import { aiField } from "@/lib/product-personalization";
+import { prepareOrderItems } from "@/lib/order-integrity";
 
 export const Route = createFileRoute("/carrinho")({
   head: () => ({ meta: [
@@ -16,7 +17,23 @@ export const Route = createFileRoute("/carrinho")({
   component: Cart,
 });
 
-type CartRow = { i: CartItem; p: Product | null };
+type CartRow = { i: CartItem; p: Product | null; validationError?: string };
+
+function validateEngineRow(i: CartItem, p: Product | null): CartRow {
+  if (!p) return { i, p };
+  try {
+    const options = Object.entries(i.options);
+    // Match the existing checkout request envelope. Product-specific quantity,
+    // price and option validation use the same pure order contract as the server.
+    if (options.length > 23 || options.reduce((n, [key, value]) => n + key.length + value.length + 3, 0) > 1000) {
+      throw new Error("A personalização excede os limites da encomenda.");
+    }
+    prepareOrderItems([p], [i]);
+    return { i, p };
+  } catch (error) {
+    return { i, p, validationError: error instanceof Error ? error.message : "Revise os detalhes deste produto." };
+  }
+}
 
 function Cart() {
   const cart = useCart();
@@ -30,13 +47,13 @@ function Cart() {
   // Only a validated local read of zero persisted items is genuinely empty.
   if (storageReady && items.length === 0) return <EmptyCart />;
   const catalogReady = catalog.status === "ready";
-  const rows: CartRow[] = items.map((i) => ({ i, p: storageReady && catalogReady ? catalog.getProduct(i.slug) ?? null : null }));
-  const allowCheckout = storageReady && catalogReady && rows.length > 0 && rows.every((row) => row.p !== null);
+  const rows: CartRow[] = items.map((i) => validateEngineRow(i, storageReady && catalogReady ? catalog.getProduct(i.slug) ?? null : null));
+  const allowCheckout = storageReady && catalogReady && rows.length > 0 && rows.every((row) => row.p !== null && !row.validationError);
   const blockedReason = !storageReady ? (
     <>{cart.storageStatus === "loading" ? <p role="status">Carregando seu carrinho…</p> : <div role="alert"><p>Não foi possível acessar o carrinho salvo. Seus dados não foram apagados.</p><button type="button" className="mt-3 underline" onClick={cart.retryStorage}>Tentar recuperar carrinho</button></div>}</>
   ) : catalog.status === "loading" ? <p role="status">Carregando catálogo para conferir suas escolhas…</p>
     : catalog.status === "error" ? <div role="alert"><p>Catálogo temporariamente indisponível. Suas escolhas foram mantidas.</p><button type="button" className="mt-3 underline" onClick={catalog.retry}>Tentar novamente</button></div>
-    : <p role="status">Há produtos sem disponibilidade confirmada. Revise essas escolhas antes de solicitar a encomenda.</p>;
+    : <p role="status">Há produtos indisponíveis ou detalhes a revisar. Confira todas as escolhas antes de solicitar a encomenda.</p>;
 
   if (!rows.length) return (
     <div className="mx-auto max-w-xl px-4 py-24 text-center">
@@ -75,15 +92,16 @@ function CartContents({ rows, cart, allowCheckout, storageReady, blockedReason }
         <h1 className="mt-2 font-display text-4xl md:text-5xl">Carrinho</h1>
         <p className="mt-2 text-xs text-muted-foreground">Confira os produtos e detalhes antes de solicitar sua encomenda.</p>
         <ul className="mt-8 divide-y divide-border border-y border-border">
-          {rows.map(({ i, p }) => p ? (
+          {rows.map(({ i, p, validationError }) => p ? (
             <li key={i.id} className="flex gap-4 py-6">
               <Link to="/produto/$slug" params={{ slug: p.slug }} className="size-24 shrink-0 overflow-hidden bg-secondary md:size-28"><img src={p.images[0]} alt={p.name} className="size-full object-cover" /></Link>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap justify-between gap-2">
                   <Link to="/produto/$slug" params={{ slug: p.slug }} search={{ frase: i.options[aiField(p)?.label ?? ""] || undefined }} className="font-display text-xl hover:text-primary">{p.name}</Link>
-                  <p className="whitespace-nowrap text-sm font-medium">{brl(finalPrice(p) * i.qty)}</p>
+                  {!validationError && <p className="whitespace-nowrap text-sm font-medium">{brl(finalPrice(p) * i.qty)}</p>}
                 </div>
                 <dl className="mt-2 space-y-1 text-xs text-muted-foreground">{Object.entries(i.options).filter(([, v]) => v).map(([k, v]) => <div key={k} className="break-words"><dt className="inline font-medium">{k}:</dt> <dd className="inline">{v}</dd></div>)}</dl>
+                {validationError && <p role="status" className="mt-2 text-sm text-destructive">{validationError} <Link to="/produto/$slug" params={{ slug: p.slug }} className="underline">Revisar produto</Link></p>}
                 <div className="mt-3 flex items-center gap-3">
                   <div className="flex items-center border border-border text-sm">
                     <button type="button" aria-label="Diminuir quantidade" onClick={() => setQty(i.id, Math.max(p.minQty ?? 1, i.qty - 1))} className="p-2"><Minus className="size-3" /></button>
