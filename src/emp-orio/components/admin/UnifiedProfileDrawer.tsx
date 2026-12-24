@@ -4,6 +4,8 @@
 // pela tela de Usuários (auth.users) ou Clientes (CRM).
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/emp-orio/integrations/supabase/client";
+import { useAdminStore } from "@/emp-orio/contexts/AdminStoreContext";
+import { adminStoreKeys } from "@/emp-orio/lib/adminStoreQueryKeys";
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
 } from "@/emp-orio/components/ui/sheet";
@@ -117,11 +119,15 @@ const SectionTitle = ({ icon: Icon, children }: { icon: React.ComponentType<{ cl
 
 // ============ Componente principal ============
 export function UnifiedProfileDrawer({ kind, id, open, onClose }: Props) {
-  const enabled = !!(open && kind && id);
+  const { currentStoreId: storeId, status: storeStatus } = useAdminStore();
+  const enabled = !!(open && kind && id && storeId && storeStatus === "ready");
 
   const profileQ = useQuery({
-    queryKey: ["unified-profile", kind, id],
+    queryKey: storeId
+      ? adminStoreKeys.resource(storeId, "unified-profile", { kind, id })
+      : [...adminStoreKeys.root, "unselected", "unified-profile", kind, id],
     queryFn: async () => {
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
       const { data, error } = await supabase.rpc("get_unified_profile", {
         _kind: kind!, _id: id!,
       });
@@ -134,8 +140,11 @@ export function UnifiedProfileDrawer({ kind, id, open, onClose }: Props) {
   const visitorIds = profileQ.data?.visitor_ids || [];
 
   const timelineQ = useQuery({
-    queryKey: ["unified-timeline", visitorIds],
+    queryKey: storeId
+      ? adminStoreKeys.resource(storeId, "unified-timeline", { visitorIds })
+      : [...adminStoreKeys.root, "unselected", "unified-timeline", visitorIds],
     queryFn: async () => {
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
       const { data, error } = await supabase.rpc("get_unified_timeline", {
         _visitor_ids: visitorIds, _limit: 500,
       });

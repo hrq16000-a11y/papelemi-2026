@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/emp-orio/integrations/supabase/client";
 import { useDebounce } from "@/emp-orio/hooks/useDebounce";
+import { useAdminStore } from "@/emp-orio/contexts/AdminStoreContext";
 
 export type SlugCheckTable = "products" | "categories" | "occasions" | "tags" | "pages" | "segments";
 
@@ -26,11 +27,17 @@ export function useSlugAvailability(
   delay = 400
 ): SlugCheckState {
   const debounced = useDebounce(slug.trim().toLowerCase(), delay);
+  const { currentStoreId: storeId, status } = useAdminStore();
   const [state, setState] = useState<SlugCheckState>({ status: "idle", message: "" });
 
   useEffect(() => {
     let cancelled = false;
     const value = debounced;
+
+    if (!storeId || status !== "ready") {
+      setState({ status: "error", message: "Selecione uma loja para verificar o slug." });
+      return;
+    }
 
     if (!value) {
       setState({ status: "empty", message: "Slug obrigatório." });
@@ -48,7 +55,7 @@ export function useSlugAvailability(
 
     (async () => {
       try {
-        let q = supabase.from(table as any).select("id", { head: true, count: "exact" }).eq("slug", value);
+        let q = (supabase as any).from(table as any).select("id", { head: true, count: "exact" }).eq("store_id", storeId).eq("slug", value);
         if (ignoreId) q = q.neq("id", ignoreId);
         const { count, error } = await q;
         if (cancelled) return;
@@ -67,7 +74,7 @@ export function useSlugAvailability(
     })();
 
     return () => { cancelled = true; };
-  }, [table, debounced, ignoreId]);
+  }, [table, debounced, ignoreId, storeId, status]);
 
   return state;
 }

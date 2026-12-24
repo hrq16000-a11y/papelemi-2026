@@ -1,7 +1,10 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/emp-orio/integrations/supabase/client";
+import { useAdminStore } from "@/emp-orio/contexts/AdminStoreContext";
+import { adminStoreKeys } from "@/emp-orio/lib/adminStoreQueryKeys";
+import { AdminResourceState } from "@/emp-orio/components/admin/AdminResourceState";
 import {
   Users, UserPlus, Search, Edit, Trash2,
   Eye, Globe, Smartphone, Monitor, Tablet, Bot, ShieldCheck,
@@ -144,6 +147,8 @@ const AdminCustomers = () => {
   const isMobile = useIsMobile();
   const [searchParams, setSearchParams] = useSearchParams();
   const ws = useAdminWorkspaceStore();
+  const { currentStoreId: storeId, status: storeStatus } = useAdminStore();
+  const storeDb = supabase as any;
 
   // ============ Persistência URL + store ============
   const tabParam = searchParams.get("tab") as TabKey | null;
@@ -241,15 +246,33 @@ const AdminCustomers = () => {
   const [confirmInvite, setConfirmInvite] = useState<CustomerRow | null>(null);
   const [viewVisitor, setViewVisitor] = useState<VisitorRow | null>(null);
   const [form, setForm] = useState(emptyForm);
+  const activeStoreIdRef = useRef(storeId);
 
+  useEffect(() => {
+    activeStoreIdRef.current = storeId;
+  }, [storeId]);
+
+  useEffect(() => {
+    setEditing(null);
+    setCreating(false);
+    setConfirmDelete(null);
+    setConfirmInvite(null);
+    setViewVisitor(null);
+    setForm(emptyForm);
+  }, [storeId]);
 
   // ====== Queries ======
   const customersQ = useQuery({
-    queryKey: ["admin-customers-v2"],
+    queryKey: storeId
+      ? adminStoreKeys.customers(storeId)
+      : [...adminStoreKeys.root, "unselected", "customers"],
+    enabled: storeStatus === "ready" && !!storeId,
     queryFn: async () => {
-      const { data, error } = await supabase
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await storeDb
         .from("customer_overview")
         .select("*")
+        .eq("store_id", storeId)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return (data || []) as CustomerRow[];
@@ -285,11 +308,16 @@ const AdminCustomers = () => {
   }, [visitorFilters]);
 
   const visitorsQ = useQuery({
-    queryKey: ["admin-visitors", { tab, showBots, search, page, perPage, sort, hourFilterActive, visitorFilters }],
+    queryKey: storeId
+      ? adminStoreKeys.resource(storeId, "visitors", { tab, showBots, search, page, perPage, sort, hourFilterActive, visitorFilters })
+      : [...adminStoreKeys.root, "unselected", "visitors"],
+    enabled: storeStatus === "ready" && !!storeId && (tab === "visitors" || tab === "leads"),
     queryFn: async () => {
-      let q = supabase
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
+      let q = storeDb
         .from("visitors")
         .select("*", { count: "exact" })
+        .eq("store_id", storeId)
         .order(sortColumn, { ascending: false, nullsFirst: false });
 
       // Segmentação por aba: visitors humanos / leads (humanos promovidos) / tráfego de bots
@@ -325,17 +353,22 @@ const AdminCustomers = () => {
       if (error) throw error;
       return { rows: (data || []) as VisitorRow[], totalCount: count ?? (data?.length || 0) };
     },
-    enabled: tab === "visitors" || tab === "leads",
-    placeholderData: (prev) => prev,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey?.[2] === storeId ? previousData : undefined,
   });
 
   // Lista distinta de OS pra alimentar o filtro (sem depender da página atual).
   const osOptionsQ = useQuery({
-    queryKey: ["admin-visitors-os-options"],
+    queryKey: storeId
+      ? adminStoreKeys.resource(storeId, "visitor-os-options")
+      : [...adminStoreKeys.root, "unselected", "visitor-os-options"],
+    enabled: storeStatus === "ready" && !!storeId && (tab === "visitors" || tab === "leads"),
     queryFn: async () => {
-      const { data, error } = await supabase
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await storeDb
         .from("visitors")
         .select("os_name")
+        .eq("store_id", storeId)
         .not("os_name", "is", null)
         .limit(1000);
       if (error) throw error;
@@ -343,17 +376,21 @@ const AdminCustomers = () => {
       (data || []).forEach((v: { os_name: string | null }) => v.os_name && set.add(v.os_name));
       return Array.from(set).sort();
     },
-    enabled: (tab === "visitors" || tab === "leads"),
     staleTime: 5 * 60 * 1000,
   });
 
   // Opções distintas de país / região / cidade — alimenta os filtros globais de localização.
   const locationOptionsQ = useQuery({
-    queryKey: ["admin-visitors-location-options"],
+    queryKey: storeId
+      ? adminStoreKeys.resource(storeId, "visitor-location-options")
+      : [...adminStoreKeys.root, "unselected", "visitor-location-options"],
+    enabled: storeStatus === "ready" && !!storeId,
     queryFn: async () => {
-      const { data, error } = await supabase
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await storeDb
         .from("visitors")
         .select("ip_country, ip_region, ip_city")
+        .eq("store_id", storeId)
         .limit(2000);
       if (error) throw error;
       const countries = new Set<string>();
@@ -379,6 +416,7 @@ const AdminCustomers = () => {
   // ====== Mutations ======
   const saveMut = useMutation({
     mutationFn: async (input: { id?: string }) => {
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
       const wa = form.whatsapp.trim();
       let name = form.name.trim();
       if (!name && !wa) throw new Error("Informe ao menos o WhatsApp ou o Nome do cliente");
@@ -387,6 +425,7 @@ const AdminCustomers = () => {
         name = digits ? `Contato ${digits}` : "Contato sem nome";
       }
       const payload = {
+        store_id: storeId,
         name,
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
@@ -399,16 +438,17 @@ const AdminCustomers = () => {
         tags: form.tags ? form.tags.split(",").map((t) => t.trim()).filter(Boolean) : [],
       };
       if (input.id) {
-        const { error } = await supabase.from("customers").update(payload).eq("id", input.id);
+        const { error } = await storeDb.from("customers").update(payload).eq("store_id", storeId).eq("id", input.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("customers").insert(payload);
+        const { error } = await storeDb.from("customers").insert(payload);
         if (error) throw error;
       }
     },
     onSuccess: () => {
       toast({ title: "Cliente salvo" });
-      qc.invalidateQueries({ queryKey: ["admin-customers-v2"] });
+      if (storeId) void qc.invalidateQueries({ queryKey: adminStoreKeys.customers(storeId) });
+      void qc.invalidateQueries({ queryKey: ["admin-customers-v2"] });
       setEditing(null); setCreating(false); setForm(emptyForm);
     },
     onError: (e: Error) => toast({ title: "Erro", description: e.message, variant: "destructive" }),
@@ -416,12 +456,14 @@ const AdminCustomers = () => {
 
   const deleteMut = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("customers").delete().eq("id", id);
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
+      const { error } = await storeDb.from("customers").delete().eq("store_id", storeId).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
       toast({ title: "Cliente removido" });
-      qc.invalidateQueries({ queryKey: ["admin-customers-v2"] });
+      if (storeId) void qc.invalidateQueries({ queryKey: adminStoreKeys.customers(storeId) });
+      void qc.invalidateQueries({ queryKey: ["admin-customers-v2"] });
       setConfirmDelete(null);
     },
     onError: (e: Error) => toast({ title: "Erro", description: e.message, variant: "destructive" }),
@@ -455,17 +497,25 @@ const AdminCustomers = () => {
       }
     }
     // Deep-link visitante: reabre drawer automaticamente após navegação
-    if (drawerKind === "visitor" && drawerId && !viewVisitor) {
+    if (drawerKind === "visitor" && drawerId && !viewVisitor && storeId && storeStatus === "ready") {
       const v = (visitorsQ.data?.rows || []).find((x) => x.visitor_id === drawerId);
       if (v) setViewVisitor(v);
       else {
         // Busca pontual quando não está na página atual
-        supabase.from("visitors").select("*").eq("visitor_id", drawerId).maybeSingle()
-          .then(({ data }) => { if (data) setViewVisitor(data as VisitorRow); });
+        const requestedStoreId = storeId;
+        void storeDb.from("visitors").select("*")
+          .eq("store_id", requestedStoreId)
+          .eq("visitor_id", drawerId)
+          .maybeSingle()
+          .then(({ data }) => {
+            if (activeStoreIdRef.current === requestedStoreId && data) {
+              setViewVisitor(data as VisitorRow);
+            }
+          });
       }
     }
     if (!drawerKind && viewVisitor) setViewVisitor(null);
-  }, [searchParams, customersQ.data, visitorsQ.data, drawerKind, drawerId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchParams, customersQ.data, visitorsQ.data, drawerKind, drawerId, storeId, storeStatus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ====== Derived data ======
   const filteredCustomers = useMemo(() => {
@@ -532,6 +582,37 @@ const AdminCustomers = () => {
   };
 
   // ============ Render ============
+  const activeQueryError = tab === "customers"
+    ? customersQ.error
+    : visitorsQ.error ?? osOptionsQ.error ?? locationOptionsQ.error;
+  const activeQueryLoading =
+    storeStatus === "loading" ||
+    storeStatus === "switching" ||
+    customersQ.isLoading ||
+    (tab !== "customers" && (visitorsQ.isLoading || osOptionsQ.isLoading || locationOptionsQ.isLoading));
+
+  if (storeStatus === "unavailable") {
+    return <AdminResourceState isEmpty emptyMessage="Nenhuma loja autorizada está disponível para esta conta.">{null}</AdminResourceState>;
+  }
+  if (activeQueryLoading) {
+    return <AdminResourceState loading>{null}</AdminResourceState>;
+  }
+  if (storeStatus !== "ready" || !storeId || activeQueryError) {
+    return (
+      <AdminResourceState
+        error={activeQueryError ?? new Error("Não foi possível confirmar a loja ativa.")}
+        onRetry={() => {
+          void customersQ.refetch();
+          void visitorsQ.refetch();
+          void osOptionsQ.refetch();
+          void locationOptionsQ.refetch();
+        }}
+      >
+        {null}
+      </AdminResourceState>
+    );
+  }
+
   return (
     <div className="p-4 lg:p-8 overflow-x-hidden">
       <div className="mb-6 flex items-start justify-between gap-4 flex-wrap">
