@@ -15,11 +15,35 @@ if ip -4 route get 198.51.100.1 >/dev/null 2>&1 || ip -6 route get 2001:db8::1 >
 # No socket bridge or inherited AF_UNIX descriptor. Common host socket mounts are replaced
 # locally; known alternate privileged sockets must not be reachable. Not a hostile-code FS sandbox.
 [[ "$(readlink -f /var/run)" == /run ]] || die "unexpected /var/run alias"
+visible_private_tmpfs() {
+  local target="$1" source="$2" fd id
+  exec {fd}<"$target" || return 1
+  id="$(awk '$1=="mnt_id:"{print $2}' "/proc/$$/fdinfo/$fd")"
+  exec {fd}<&-
+  [[ "$id" =~ ^[0-9]+$ ]] || return 1
+  awk -v id="$id" -v target="$target" -v source="$source" '
+    $1==id && $5==target {
+      for(i=7;i<=NF;i++) {
+        if($i ~ /^(shared:|master:|propagate_from:)/) bad=1
+        if($i=="-"){
+          opts=","$6","
+          if($(i+1)=="tmpfs" && $(i+2)==source && opts ~ /,nosuid,/ && opts ~ /,nodev,/ &&
+             ((target!="/run" && target!="/dev/shm") || opts ~ /,noexec,/)) good=1
+          break
+        }
+      }
+      seen++
+    }
+    END {exit !(seen==1&&good&&!bad)}' /proc/$$/mountinfo
+}
+private_mount_source() {
+  case "$1" in /run) echo papelemi-qa-run;; /tmp) echo papelemi-qa-tmp;; /var/tmp) echo papelemi-qa-var-tmp;; /dev/shm) echo papelemi-qa-shm;; *) return 1;; esac
+}
 for target in /run /tmp /var/tmp /dev/shm; do
-  [[ "$(findmnt -n -o TARGET --target "$target")" == "$target" &&
-     "$(findmnt -n -o FSTYPE --target "$target")" == tmpfs &&
-     "$(cat "$target/.papelemi-qa-private-mount")" == private-qa-mount &&
-     -z "$(find "$target" -type s -print -quit)" ]] || die "private socket mount not proven"
+  source="$(private_mount_source "$target")" || die mount-source
+  visible_private_tmpfs "$target" "$source" &&
+    [[ "$(cat "$target/.papelemi-qa-private-mount")" == private-qa-mount &&
+       -z "$(find "$target" -type s -print -quit)" ]] || die "private socket mount not proven: $target"
 done
 for socket in /run/docker.sock /var/run/docker.sock /run/containerd/containerd.sock /var/run/podman/podman.sock "$6/.docker/run/docker.sock" "$6/.local/share/containers/podman/podman.sock"; do
   [[ ! -S "$socket" || ! -w "$socket" ]] || die "host privileged socket reachable"
