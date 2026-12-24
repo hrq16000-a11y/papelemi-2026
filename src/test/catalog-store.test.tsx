@@ -76,7 +76,7 @@ function renderEngine(
   initialSnapshot?: ReturnType<typeof startCatalogLoad>,
 ) {
   return render(
-    <CatalogProvider strategy="engine" loadCatalog={loader} initialSnapshot={initialSnapshot}>
+    <CatalogProvider strategy="engine" loadCatalog={loader} {...(initialSnapshot === undefined ? {} : { initialSnapshot })}>
       <Probe />
     </CatalogProvider>,
   );
@@ -135,10 +135,12 @@ describe("catalog provider — engine strategy (opt-in, isolated)", () => {
     fireEvent.click(screen.getByTestId("retry"));
     expect(loader).toHaveBeenCalledTimes(2);
     const newestRevision = count("revision");
+    const [olderRequest, newerRequest] = deferreds;
+    if (!olderRequest || !newerRequest) throw new Error("Expected two deferred requests");
 
     // The newer request settles first.
     await act(async () => {
-      deferreds[1].resolve(engineData());
+      newerRequest.resolve(engineData());
     });
     await waitFor(() => expect(status()).toBe("ready"));
     expect(count("products")).toBe(1);
@@ -146,7 +148,7 @@ describe("catalog provider — engine strategy (opt-in, isolated)", () => {
 
     // The stale request completes later with different data and must be ignored.
     await act(async () => {
-      deferreds[0].resolve({
+      olderRequest.resolve({
         products: [{ ...product, slug: "stale", name: "Produto obsoleto" }],
         categories: [{ ...category, slug: "stale", name: "Coleção obsoleta" }],
       });
