@@ -146,7 +146,7 @@ describe("checkout direct engine gate and stale async responses", () => {
   it("rejects a partial quote response despite the local cart being valid", async () => {
     api.quote.mockImplementation(async (input: MockQuoteInput) => ({ ...quoteFor(input), items: [] }));
     store([line]); mount(ready);
-    expect(await screen.findByRole("alert")).toHaveTextContent("A cotação não corresponde ao carrinho completo.");
+    expect((await screen.findByRole("alert")).textContent).toContain("A cotação não corresponde ao carrinho completo.");
     expect(button().disabled).toBe(true);
     expect(api.order).not.toHaveBeenCalled();
   });
@@ -215,6 +215,16 @@ describe("request identity and confirmed order recovery (synthetic only)", () =>
     expect(await screen.findByRole("heading", { name: "Encomenda recebida com carinho" })).toBeTruthy();
     expect(JSON.parse(localStorage.getItem(ORDER_REQUEST_KEY)!)).toEqual(another);
   });
+  it("refreshes changed local storage and aborts before marker or order", async () => {
+    store([line]); mount(ready);
+    const form = await completeForm();
+    store([line, newLine]);
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.toastError).toHaveBeenCalledWith("O carrinho salvo mudou ou está indisponível. Revise suas escolhas antes de enviar."));
+    expect(api.order).not.toHaveBeenCalled();
+    expect(localStorage.getItem(ORDER_REQUEST_KEY)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(CART_STORAGE_KEY)!)).toEqual([line, newLine]);
+  });
   it("does not clear changed cart and persists only minimal confirmation", async () => {
     const response = deferred<typeof fakeOrder>();
     api.order.mockReturnValue(response.promise);
@@ -225,7 +235,7 @@ describe("request identity and confirmed order recovery (synthetic only)", () =>
     store([line, newLine]);
     await act(async () => { response.resolve(fakeOrder); });
     expect(await screen.findByRole("heading", { name: "Encomenda recebida com carinho" })).toBeTruthy();
-    expect(screen.getByRole("alert")).toHaveTextContent("carrinho não foi limpo");
+    expect((screen.getByRole("alert")).textContent).toContain("carrinho não foi limpo");
     expect(JSON.parse(localStorage.getItem(CART_STORAGE_KEY)!)).toEqual([line, newLine]);
     const record = JSON.parse(localStorage.getItem(ORDER_REQUEST_KEY)!);
     expect(Object.keys(record).sort()).toEqual(["cartDigest", "confirmed", "createdAt", "id", "submittedLineIds"]);
@@ -247,7 +257,7 @@ describe("request identity and confirmed order recovery (synthetic only)", () =>
     });
     await act(async () => { response.resolve(fakeOrder); });
     expect(await screen.findByRole("heading", { name: "Encomenda recebida com carinho" })).toBeTruthy();
-    expect(screen.getByRole("alert")).toHaveTextContent("carrinho não foi limpo");
+    expect((screen.getByRole("alert")).textContent).toContain("carrinho não foi limpo");
     const record = JSON.parse(localStorage.getItem(ORDER_REQUEST_KEY)!);
     expect(record.confirmed).toBe(true);
     expect(localStorage.getItem(CART_STORAGE_KEY)).toBe(JSON.stringify([line]));
@@ -269,7 +279,7 @@ describe("request identity and confirmed order recovery (synthetic only)", () =>
     });
     await act(async () => { response.resolve(fakeOrder); });
     expect(await screen.findByRole("heading", { name: "Encomenda recebida com carinho" })).toBeTruthy();
-    expect(screen.getByRole("alert")).toHaveTextContent("Não foi possível salvar a confirmação");
+    expect((screen.getByRole("alert")).textContent).toContain("Não foi possível salvar a confirmação");
     const record = JSON.parse(localStorage.getItem(ORDER_REQUEST_KEY)!);
     expect(record.id).toBe(api.order.mock.calls[0]?.[0].data.requestId);
     expect(record.confirmed).toBe(false);

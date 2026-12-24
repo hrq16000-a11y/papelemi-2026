@@ -12,6 +12,7 @@ type Ctx = {
   count: number;
   storageStatus: CartStorageStatus;
   retryStorage: () => void;
+  verifySnapshot: (expected: readonly CartItem[]) => boolean;
 };
 const CartCtx = createContext<Ctx | null>(null);
 function sameCartSnapshot(left: readonly CartItem[], right: readonly CartItem[]): boolean {
@@ -81,6 +82,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
       items,
       storageStatus,
       retryStorage: () => { readStorage(); },
+      verifySnapshot: (expected) => {
+        try {
+          const decoded = decodeCartItems(localStorage.getItem(CART_STORAGE_KEY));
+          if (decoded.status !== "ready") { updateStatus("unavailable"); return false; }
+          if (sameCartSnapshot(decoded.items, expected)) return true;
+          // Refresh from the actual storage without rewriting anything.
+          currentItems.current = decoded.items;
+          setItems(decoded.items);
+          updateStatus("ready");
+          return false;
+        } catch {
+          updateStatus("unavailable");
+          return false;
+        }
+      },
       count: items.reduce((s, i) => s + i.qty, 0),
       add: (i) => {
         const qty = clampQty(i.qty);

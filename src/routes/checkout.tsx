@@ -194,6 +194,11 @@ function Checkout() {
         toast.error("Os dados ou as escolhas mudaram. Confira a solicitação antes de enviar novamente.");
         return;
       }
+      if (!cart.verifySnapshot(submittedItems)) {
+        setQuoteState(null);
+        toast.error("O carrinho salvo mudou ou está indisponível. Revise suas escolhas antes de enviar.");
+        return;
+      }
       const saved = readOrderRequest();
       if (saved.status !== "ready") { setOrderStorage(saved); toast.error("Não foi possível verificar a solicitação anterior."); return; }
       attempt = selectOrderRequest(saved.record, submittedItems, cartDigest, () => crypto.randomUUID());

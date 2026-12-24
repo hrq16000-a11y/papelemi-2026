@@ -13,7 +13,7 @@ export type DecodedOrderRequest = { status: "ready"; record: OrderRequestRecord 
 export function decodeOrderRequest(raw: string | null): DecodedOrderRequest {
   if (raw === null) return { status: "ready", record: null };
   try {
-    const saved = JSON.parse(raw) as Record<string, unknown> | null;
+    const saved = JSON.parse(raw) as { id?: unknown; createdAt?: unknown; cartDigest?: unknown; submittedLineIds?: unknown; confirmed?: unknown } | null;
     if (!saved || typeof saved.id !== "string" || !uuid.test(saved.id) || typeof saved.createdAt !== "number" || !Number.isFinite(saved.createdAt) || saved.createdAt < 0 || saved.createdAt > Date.now()) return { status: "unavailable" };
     const base = { id: saved.id, createdAt: saved.createdAt };
     if (!("cartDigest" in saved) && !("submittedLineIds" in saved) && !("confirmed" in saved)) return { status: "ready", record: base };
