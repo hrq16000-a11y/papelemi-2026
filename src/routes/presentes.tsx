@@ -2,6 +2,7 @@ import { publicCanonical, publicSocialMeta } from "@/lib/social-preview";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCatalog } from "@/lib/catalog-store";
 import { ProductGrid } from "@/components/store/ProductCard";
+import { CatalogSection } from "@/components/store/CatalogSection";
 import type { Product } from "@/data/catalog";
 
 const groups: { title: string; items: (all: Product[]) => Product[] }[] = [
@@ -17,13 +18,16 @@ export const Route = createFileRoute("/presentes")({
       ...publicSocialMeta("/presentes", "Ideias de presentes — PapeLemi", "Presentes personalizados com afeto."),
   ] }),
   component: function PresentesPage() {
-    const { publishedProducts } = useCatalog();
+    const catalog = useCatalog();
+    const selections = groups.map((g) => ({ title: g.title, items: g.items(catalog.publishedProducts).slice(0, 4) }));
     return (
       <div className="mx-auto max-w-7xl px-4 py-12 md:px-8">
         <p className="text-xs uppercase tracking-[0.2em] text-primary">Guia de presentes</p>
         <h1 className="mt-2 text-5xl md:text-6xl">Presentes que dizem algo</h1>
         <p className="mt-4 max-w-2xl text-muted-foreground">Escolha o presente e deixe a dedicatória com a gente. <Link to="/personalizados" className="text-primary underline">Criar dedicatória</Link></p>
-        {groups.map((g) => { const items = g.items(publishedProducts).slice(0, 4); return items.length ? <section key={g.title} className="mt-14"><h2 className="mb-6 text-3xl">{g.title}</h2><ProductGrid items={items} /></section> : null; })}
+        <CatalogSection catalog={catalog} hasItems={selections.some((g) => g.items.length > 0)} emptyMessage="Ainda não há sugestões de presentes disponíveis.">
+          {selections.map((g) => g.items.length ? <section key={g.title} className="mt-14"><h2 className="mb-6 text-3xl">{g.title}</h2><ProductGrid items={g.items} /></section> : null)}
+        </CatalogSection>
       </div>
     );
   },
