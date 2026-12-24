@@ -6,9 +6,11 @@ import { useCatalog } from "@/lib/catalog-store";
 import { CatalogNavigationState } from "@/components/store/CatalogNavigationState";
 
 export function Header() {
-  const { count } = useCart();
+  const { count, storageStatus } = useCart();
   const catalog = useCatalog();
   const { categories } = catalog;
+  const showCount = catalog.strategy !== "engine" || storageStatus === "ready";
+  const cartLabel = showCount ? "Carrinho, " + count + " itens" : storageStatus === "loading" ? "Carregando carrinho" : "Carrinho indisponível";
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -36,9 +38,9 @@ export function Header() {
         </Link>
         <div className="flex items-center justify-self-end gap-2 md:gap-5">
           <Link to="/loja" className="hidden text-xs transition-colors hover:text-primary md:inline-flex md:items-center md:gap-1">Ver produtos <span aria-hidden="true">↗</span></Link>
-          <Link to="/carrinho" className="relative rounded-full p-2 transition-colors hover:bg-secondary" aria-label={"Carrinho, " + count + " itens"}>
+          <Link to="/carrinho" className="relative rounded-full p-2 transition-colors hover:bg-secondary" aria-label={cartLabel}>
             <ShoppingBag className="size-4" />
-            {count > 0 && <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-primary text-[9px] text-primary-foreground">{count}</span>}
+            {showCount && count > 0 && <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-primary text-[9px] text-primary-foreground">{count}</span>}
           </Link>
           <button type="button" aria-label={menuOpen ? "Fechar menu" : "Abrir menu"} aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)} className="rounded-full p-2 md:hidden">
             {menuOpen ? <X className="size-5" /> : <Menu className="size-5" />}

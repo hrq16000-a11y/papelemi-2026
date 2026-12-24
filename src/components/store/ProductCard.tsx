@@ -14,10 +14,14 @@ export function ProductCard({ p }: { p: Product }) {
   // authoritative product for display and quick-add, and withhold commerce facts
   // until the engine can confirm the item. The supplied title/photo link stays usable.
   const item = canAdd && engineProduct ? engineProduct : p;
-  const { add } = useCart();
+  const { add, storageStatus } = useCart();
+  const canMutate = canAdd && (catalog.strategy !== "engine" || storageStatus === "ready");
   const addQuickly = () => {
-    if (!canAdd || !engineProduct) return;
-    add({ slug: engineProduct.slug, qty: engineProduct.minQty ?? 1, options: {} });
+    if (!canMutate || !engineProduct) return;
+    if (add({ slug: engineProduct.slug, qty: engineProduct.minQty ?? 1, options: {} }) === false) {
+      toast.error("Não foi possível atualizar o carrinho. Tente novamente.");
+      return;
+    }
     toast.success("Adicionado ao carrinho", { description: "Você pode revisar sua seleção no carrinho." });
   };
   return (
@@ -35,8 +39,8 @@ export function ProductCard({ p }: { p: Product }) {
         </Link>
         {canAdd && <><p className="mt-1 text-[13px] font-semibold text-foreground">{brl(item.promoPrice ?? item.price)}</p>
         <p className="mt-1 text-[10px] text-muted-foreground">Produção: {item.productionDays}*</p></>}
-        <button type="button" disabled={!canAdd} onClick={addQuickly} className={"mt-3 inline-flex items-center gap-1 border-b border-primary/60 pb-1 text-[10px] text-primary transition-colors hover:border-primary hover:text-foreground" + (!canAdd ? " disabled:opacity-60" : "")}>
-          {canAdd ? "Adicionar ao carrinho" : "Adição indisponível"} <Plus className="size-3" />
+        <button type="button" disabled={!canMutate} onClick={addQuickly} className={"mt-3 inline-flex items-center gap-1 border-b border-primary/60 pb-1 text-[10px] text-primary transition-colors hover:border-primary hover:text-foreground" + (!canMutate ? " disabled:opacity-60" : "")}>
+          {canMutate ? "Adicionar ao carrinho" : "Adição indisponível"} <Plus className="size-3" />
         </button>
       </div>
     </article>
