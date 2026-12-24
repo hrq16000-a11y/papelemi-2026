@@ -91,6 +91,23 @@ describe("DeliveryMunicipalityField", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("removes the active option when a new search returns no municipalities", async () => {
+    search.mockResolvedValueOnce([bomJesusPi, bomJesusRs]).mockResolvedValue([]);
+    const { input, onChange } = renderField();
+
+    fireEvent.change(input, { target: { value: "Bom Jesus" } });
+    await screen.findByRole("option", { name: "Bom Jesus/PI" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input.getAttribute("aria-activedescendant")).toBe("delivery-city-uf-option-2201903");
+
+    fireEvent.change(input, { target: { value: "Cidade inexistente" } });
+    await waitFor(() => expect(search).toHaveBeenLastCalledWith({ data: { query: "Cidade inexistente" } }));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input.getAttribute("aria-activedescendant")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
   it("shows a catalog-unavailable message when the server lookup fails", async () => {
     search.mockRejectedValue(new Error("IBGE unavailable"));
     const { input } = renderField();

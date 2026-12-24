@@ -83,7 +83,7 @@ export function findExactMunicipality(
   const matches = municipalities.filter((item) =>
     normalizeMunicipalityText(item.city) === name && (!uf || item.state === uf),
   );
-  return matches.length === 1 ? matches[0] : null;
+  return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 
 export function suggestMunicipalities(

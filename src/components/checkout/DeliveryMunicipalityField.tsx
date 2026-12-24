@@ -88,8 +88,9 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
 
         // A city-only prefix is not a completed choice if a longer municipality
         // shares it. An explicit city/UF pair can be accepted when unique.
-        if (exact.length === 1 && (parsed.state !== null || !hasLongerPrefix)) {
-          selectMunicipality(exact[0]);
+        const uniqueMatch = exact.length === 1 ? exact[0] : undefined;
+        if (uniqueMatch && (parsed.state !== null || !hasLongerPrefix)) {
+          selectMunicipality(uniqueMatch);
         }
       }).catch(() => {
         if (active && currentRequest === requestId.current) {
@@ -132,10 +133,15 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
       event.preventDefault();
       setActiveIndex((current) => current < 0 ? suggestions.length - 1 : (current - 1 + suggestions.length) % suggestions.length);
     } else if (event.key === "Enter" && activeIndex >= 0) {
-      event.preventDefault();
-      selectMunicipality(suggestions[activeIndex]);
+      const selected = suggestions[activeIndex];
+      if (selected) {
+        event.preventDefault();
+        selectMunicipality(selected);
+      }
     }
   }
+
+  const activeSuggestion = activeIndex >= 0 ? suggestions[activeIndex] : undefined;
 
   return (
     <div className="grid min-w-0 gap-1.5 text-xs font-medium sm:col-span-2">
@@ -153,7 +159,7 @@ export function DeliveryMunicipalityField({ city, state, municipalityIbgeId, onC
         aria-autocomplete="list"
         aria-expanded={suggestions.length > 0}
         aria-controls="delivery-city-uf-options"
-        aria-activedescendant={activeIndex >= 0 ? optionId(suggestions[activeIndex].id) : undefined}
+        aria-activedescendant={activeSuggestion ? optionId(activeSuggestion.id) : undefined}
         placeholder="Ex.: Curitiba/PR"
         className="w-full border border-input bg-background px-3 py-3 text-base outline-none transition-colors focus:border-primary md:text-sm"
       />

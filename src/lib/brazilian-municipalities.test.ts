@@ -31,6 +31,11 @@ describe("Brazilian municipality/UF contract", () => {
     expect(findExactMunicipality("Palmas", null, municipalities)?.state).toBe("TO");
   });
 
+  it("returns null for an empty municipality catalog or empty city", () => {
+    expect(findExactMunicipality("Curitiba", "PR", [])).toBeNull();
+    expect(findExactMunicipality("", "PR", municipalities)).toBeNull();
+  });
+
   it("requires UF when a city name is ambiguous", () => {
     const duplicates = [
       { id: 1, city: "Bom Jesus", state: "PI" },
