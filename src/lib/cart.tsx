@@ -8,12 +8,20 @@ type Ctx = {
   add: (i: Omit<CartItem, "id">) => boolean;
   setQty: (id: string, q: number) => boolean;
   remove: (id: string) => boolean;
-  clear: () => boolean;
+  clear: (expected?: readonly CartItem[]) => boolean;
   count: number;
   storageStatus: CartStorageStatus;
   retryStorage: () => void;
+  verifySnapshot: (expected: readonly CartItem[]) => boolean;
 };
 const CartCtx = createContext<Ctx | null>(null);
+function sameCartSnapshot(left: readonly CartItem[], right: readonly CartItem[]): boolean {
+  return left.length === right.length && left.every((item, index) => {
+    const other = right[index];
+    return Boolean(other && item.id === other.id && item.slug === other.slug && item.qty === other.qty &&
+      Object.keys(item.options).length === Object.keys(other.options).length && Object.entries(item.options).every(([key, value]) => other.options[key] === value));
+  });
+}
 const clampQty = (q: number) => Number.isFinite(q) ? Math.max(1, Math.min(999, Math.trunc(q))) : null;
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -74,6 +82,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
       items,
       storageStatus,
       retryStorage: () => { readStorage(); },
+      verifySnapshot: (expected) => {
+        try {
+          const decoded = decodeCartItems(localStorage.getItem(CART_STORAGE_KEY));
+          if (decoded.status !== "ready") { updateStatus("unavailable"); return false; }
+          if (sameCartSnapshot(decoded.items, expected)) return true;
+          // Refresh from the actual storage without rewriting anything.
+          currentItems.current = decoded.items;
+          setItems(decoded.items);
+          updateStatus("ready");
+          return false;
+        } catch {
+          updateStatus("unavailable");
+          return false;
+        }
+      },
       count: items.reduce((s, i) => s + i.qty, 0),
       add: (i) => {
         const qty = clampQty(i.qty);
@@ -87,7 +110,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return qty !== null && mutate((previous) => previous.map((i) => i.id === id ? { ...i, qty } : i));
       },
       remove: (id) => mutate((previous) => previous.filter((i) => i.id !== id)),
-      clear: () => mutate(() => []),
+      clear: (expected) => mutate((previous) => expected && !sameCartSnapshot(previous, expected) ? null : []),
     }}>{children}</CartCtx.Provider>
   );
 }
