@@ -77,7 +77,7 @@ describe("shared opt-in catalog consumers", () => {
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(button);
     expect(api.add).not.toHaveBeenCalled();
-    expect(screen.queryByText(brl(p.price))).toBeNull();
+    expect(screen.queryByText(brl(p.price), { normalizer: (text) => text })).toBeNull();
     expect(screen.queryByText(/Produção:/)).toBeNull();
   });
   it("does not quick-add an item absent even from a ready engine snapshot", () => {
@@ -93,9 +93,9 @@ describe("shared opt-in catalog consumers", () => {
   it("uses the current engine display and quantity when category SSR is older", () => {
     mount(ready, <ProductCard p={{ ...p, name: "Nome antigo QA", price: 999, minQty: 1, productionDays: "99 dias" }} />);
     expect(screen.getByText(p.name)).toBeTruthy();
-    expect(screen.getByText(brl(p.price))).toBeTruthy();
+    expect(screen.getByText(brl(p.price), { normalizer: (text) => text })).toBeTruthy();
     expect(screen.queryByText("Nome antigo QA")).toBeNull();
-    expect(screen.queryByText(brl(999))).toBeNull();
+    expect(screen.queryByText(brl(999), { normalizer: (text) => text })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Adicionar ao carrinho" }));
     expect(api.add).toHaveBeenCalledWith({ slug: p.slug, qty: 3, options: {} });
   });
