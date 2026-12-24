@@ -521,3 +521,28 @@ Checkpoint: `PAPELEMI-ENGINE-BINDINGS-R1-20261223`. Auditoria estritamente read-
 3. Testar contratos ACL/RLS e RPC por role, ausência de fallback demo, SEO SSR/sitemap, login/deep-link e UX 390/768/1440; validar gates no HEAD exato, sem novo gasto e sem mascarar falhas. Rollback: candidata Draft, produção main preservada. Produção e cutover multilojas não autorizados nesta auditoria.
 
 Este checkpoint não certifica login, persistência, schema parity, cobrança, frete real nem lançamento. A única frente de implementação candidata continua #34; #33 é referência de revisão DB e #35 permanece etapa futura. A evolução de um motor central versionado deve usar contratos e adapters com configuração e dados separados, não nova cópia divergente do Empório.
+
+---
+
+## Anexo histórico da PR #13 — checkpoint de 11/12/2026
+
+Registro preservado da branch de origem (`2209f5743818912b5e7a06286953ee08c7e2c825`), inserido na reconciliação sem substituir a atualização R1.4 de 23/12/2026. Os estados, métricas e bloqueios abaixo referem-se à data do checkpoint, não a uma nova inspeção.
+
+> **Checkpoint executivo atualizado em 11/12/2026:** consulte [PAPELEMI_PROGRESS_CHECKPOINT_2026-12-11.md](./PAPELEMI_PROGRESS_CHECKPOINT_2026-12-11.md) para HEAD, CI, PRs, limites de homologação e próximos gates.
+
+
+---
+
+## 14. Atualização executiva — 2026-12-11
+
+A inspeção remota confirmou a PR #13 ainda aberta em Draft, com HEAD a2917faf54ff2c39d2f2dc2e84dd70e152614283, 84 commits e 1.430 arquivos alterados. A PR é empilhada sobre a branch da #12; não foi integrada à main.
+
+O run GitHub Actions 46587665082, executado no HEAD atual em 01/12/2026, aprovou 39 testes unitários, lint direcionado, TypeScript, 28/28 verificações de fronteira e 185 testes SQL no replay local. A reconstrução do Supabase remoto da Empório foi SKIPPED.
+
+O último workflow de transferência com build e smoke SSR aprovado foi 45767395170, no SHA e18511951491829adee43a257a1d84e63cf15718, três commits antes do HEAD atual. Reexecutar build e SSR no HEAD atual.
+
+O engine isolado possui migrations para 150 tabelas de origem, mais uma tabela auxiliar PapeLemi, 88 funções de origem, dois helpers PapeLemi, 95 triggers, 246 policies, RLS nas 151 tabelas, quatro views, cinco enums e 309 índices explícitos de origem, além de dois índices específicos PapeLemi.
+
+O seed seletivo está versionado, mas o CI usa replay sem seed. Nenhuma aplicação hospedada, importação comercial, implantação de Edge Functions ou publicação Production foi comprovada por essas execuções. O último inventário read-only do banco hospedado continua datado de 26/11/2026 e precisa ser revalidado.
+
+A PR #13, as PRs-base #8 e #12 e as PRs dependentes #15 e #16 permanecem abertas em Draft. A situação completa e a ordem dos próximos gates estão no checkpoint executivo vinculado acima.
