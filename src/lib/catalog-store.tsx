@@ -38,6 +38,7 @@ export type CatalogStrategy = "legacy" | "engine";
 export type CatalogLoader = () => Promise<EngineCatalogData | null | undefined>;
 
 type CatalogContextValue = {
+  strategy: CatalogStrategy;
   data: CatalogData;
   snapshot: CatalogSnapshot;
   retry: () => void;
@@ -104,8 +105,8 @@ export function CatalogProvider({
   }, [isEngine, legacyData, snapshot]);
 
   const value = useMemo<CatalogContextValue>(
-    () => ({ data, snapshot, retry: runLoad }),
-    [data, snapshot, runLoad],
+    () => ({ strategy, data, snapshot, retry: runLoad }),
+    [strategy, data, snapshot, runLoad],
   );
 
   return <CatalogCtx.Provider value={value}>{children}</CatalogCtx.Provider>;
@@ -116,6 +117,7 @@ export function useCatalog() {
   const { products, categories } = ctx?.data ?? fallback;
   const publishedProducts = products.filter((p) => p.published);
   return {
+    strategy: ctx?.strategy ?? "legacy",
     products,
     categories,
     publishedProducts,

@@ -28,7 +28,9 @@
     "src/lib/catalog-store.tsx",
     "src/lib/catalog-state.ts",
     "src/test/catalog-store.test.tsx",
-    "src/test/catalog-state.test.ts"
+    "src/test/catalog-state.test.ts",
+    "src/components/store/CatalogSection.tsx",
+    "src/test/catalog-storefront.test.tsx"
   ],
   "include": [
     "src/**/*.d.ts"

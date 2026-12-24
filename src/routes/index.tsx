@@ -4,6 +4,7 @@ import { ArrowRight, Heart, Package, PenLine } from "lucide-react";
 import { img, sortProducts } from "@/data/catalog";
 import { useCatalog } from "@/lib/catalog-store";
 import { ProductGrid } from "@/components/store/ProductCard";
+import { CatalogSection } from "@/components/store/CatalogSection";
 
 const hero = img("1519337265831-281ec6cc8514", 1600);
 const storyImage = img("1527239441953-caffd968d952", 1400);
@@ -45,7 +46,8 @@ function SectionHeading({ eyebrow, title, description, link }: { eyebrow: string
 }
 
 function Home() {
-  const { categories, publishedProducts } = useCatalog();
+  const catalog = useCatalog();
+  const { categories, publishedProducts } = catalog;
   const featured = sortProducts(publishedProducts).slice(0, 8);
   const collections = categories.map((c) => ({ slug: c.slug, title: c.name, subtitle: c.description, image: c.image }));
 
@@ -90,6 +92,7 @@ function Home() {
 
       <section className="mx-auto max-w-6xl px-5 py-14 md:px-8 md:py-16">
         <SectionHeading eyebrow="Encontre o seu detalhe" title="Escolha por coleção" link={<Link to="/loja" className="inline-flex items-center gap-1 text-[10px] text-foreground hover:text-primary">Ver todos os produtos <ArrowRight className="size-3" /></Link>} />
+        <CatalogSection catalog={catalog} hasItems={collections.length > 0} emptyMessage="Ainda não há coleções disponíveis.">
         <div className="papel-collections">
           {collections.map((c) => (
             <Link key={c.slug} to="/categoria/$slug" params={{ slug: c.slug }} className="papel-collection group">
@@ -98,12 +101,15 @@ function Home() {
             </Link>
           ))}
         </div>
+        </CatalogSection>
       </section>
 
       <section className="bg-muted/55">
         <div className="mx-auto max-w-6xl px-5 py-14 md:px-8 md:py-16">
           <SectionHeading eyebrow="Seleção PapeLemi" title="Peças para se apaixonar" description="Ideias reais do catálogo para celebrar, organizar e presentear." link={<Link to="/loja" className="inline-flex items-center gap-1 text-[10px] text-foreground hover:text-primary">Explorar catálogo <ArrowRight className="size-3" /></Link>} />
-          <ProductGrid items={featured} />
+          <CatalogSection catalog={catalog} hasItems={featured.length > 0} emptyMessage="Ainda não há produtos disponíveis.">
+            <ProductGrid items={featured} />
+          </CatalogSection>
           <p className="mt-8 text-[9px] leading-5 text-muted-foreground">* Prazos e valores de referência. A PapeLemi confirmará disponibilidade, personalização e entrega antes da produção.</p>
         </div>
       </section>
