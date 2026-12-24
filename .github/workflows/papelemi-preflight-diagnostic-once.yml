@@ -1,0 +1,81 @@
+name: PapeLemi namespace preflight diagnostic only
+on:
+  push:
+    branches: [test/papelemi-synthetic-preflight-diagnostic-20261224]
+    paths: [.github/workflows/papelemi-preflight-diagnostic-once.yml]
+permissions: {}
+concurrency:
+  group: papelemi-preflight-diagnostic-once
+  cancel-in-progress: false
+jobs:
+  isolate:
+    if: github.repository == 'hrq16000-a11y/papelemi-2026' && github.ref == 'refs/heads/test/papelemi-synthetic-preflight-diagnostic-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Diagnostic only, no app or network calls
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          fail(){ echo "FAIL: $1" >&2; exit 1; }
+          pass(){ echo "PASS: $1"; }
+          [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(id -u)" != 0 ]] || fail runner-guard
+          for c in sudo unshare setpriv ip mount findmnt readlink awk stat realpath; do command -v "$c" >/dev/null || fail "missing-$c"; done
+          sudo -n true >/dev/null 2>&1 || fail sudo-precondition
+          pass runner-guard
+          temp="$(realpath "$RUNNER_TEMP")"
+          case "$temp/" in /tmp/*|/run/*|/var/run/*|/var/tmp/*|/dev/shm/*) fail staging-path;; esac
+          [[ -d "$temp" && "$temp" != / && "$(stat -c %u "$temp")" == "$(id -u)" ]] || fail staging-ownership
+          stage="$(mktemp -d "$temp/papelemi-preflight.XXXXXX")"; trap 'rm -rf -- "$stage"' EXIT
+          mkdir "$stage/home"
+          cat >"$stage/child.sh" <<'CHILD'
+          set -Eeuo pipefail
+          fail(){ echo "FAIL child: $1" >&2; exit 1; }
+          pass(){ echo "PASS child: $1"; }
+          [[ "$(id -u)" != 0 && "$(id -u)" == "$1" && "$(id -g)" == "$2" && "$(id -G)" == "$2" ]] || fail uid-gid-groups
+          awk '$1=="Groups:" {found=1;if(NF!=1)bad=1} END {exit !(found&&!bad)}' /proc/$$/status || fail supplementary-groups
+          pass uid-gid-groups
+          awk '$1 ~ /^Cap(Inh|Prm|Eff|Bnd|Amb):$/ {n++;if($2 !~ /^0+$/)bad=1} END {exit !(n==5&&!bad)}' /proc/$$/status || fail capabilities
+          awk '$1=="NoNewPrivs:" {found=1;if($2!="1")bad=1} END {exit !(found&&!bad)}' /proc/$$/status || fail no-new-privileges
+          pass capability-and-nnp
+          [[ "$(readlink /proc/self/ns/mnt)" != "$3" && "$(readlink /proc/self/ns/net)" != "$4" ]] || fail namespace-identities
+          [[ "$(ip -o link show | wc -l)" == 1 ]] && ip link show lo | grep -q UP || fail loopback
+          if ip -4 route get 198.51.100.1 >/dev/null 2>&1 || ip -6 route get 2001:db8::1 >/dev/null 2>&1; then fail nonlocal-route; fi
+          pass network
+          [[ "$(readlink -f /var/run)" == /run ]] || fail run-alias
+          for target in /run /tmp /var/tmp /dev/shm; do
+            [[ "$(findmnt -n -o TARGET --target "$target")" == "$target" && "$(findmnt -n -o FSTYPE --target "$target")" == tmpfs && "$(cat "$target/.papelemi-qa-private-mount")" == private-qa-mount && -z "$(find "$target" -type s -print -quit)" ]] || fail "private-mount-$target"
+            pass "private-mount-$target"
+          done
+          for sock in /run/docker.sock /var/run/docker.sock /run/containerd/containerd.sock /var/run/podman/podman.sock "$5/.docker/run/docker.sock" "$5/.local/share/containers/podman/podman.sock"; do [[ ! -S "$sock" || ! -w "$sock" ]] || fail privileged-host-socket; done
+          for fd in /proc/$$/fd/*; do value="$(readlink "$fd" 2>/dev/null || true)"; [[ "$value" != socket:* ]] || fail inherited-socket; done
+          [[ -z "${DOCKER_HOST:-}${CONTAINER_HOST:-}${SSH_AUTH_SOCK:-}${DBUS_SESSION_BUS_ADDRESS:-}${XDG_RUNTIME_DIR:-}" ]] || fail socket-environment
+          pass socket-checks
+          echo 'PAPELEMI_PREFLIGHT_DIAGNOSTIC_PASS_ONLY_NO_APP'
+          CHILD
+          parent_mnt="$(readlink /proc/self/ns/mnt)"; parent_net="$(readlink /proc/self/ns/net)"
+          echo 'BEGIN: unshare mount and network'
+          sudo -n unshare --net --mount --propagation private -- bash -eus -- "$parent_mnt" "$parent_net" "$(id -u)" "$(id -g)" "$stage/home" "$stage/child.sh" "$HOME" <<'NS'
+          fail(){ echo "FAIL namespace: $1" >&2; exit 1; }
+          pass(){ echo "PASS namespace: $1"; }
+          [[ "$(readlink /proc/self/ns/mnt)" != "$1" && "$(readlink /proc/self/ns/net)" != "$2" ]] || fail namespace-identities
+          pass namespace-identities
+          ip link set lo up >/dev/null 2>&1 || fail lo-up
+          [[ "$(ip -o link show | wc -l)" -eq 1 ]] || fail extra-interface
+          if ip -4 route get 198.51.100.1 >/dev/null 2>&1 || ip -6 route get 2001:db8::1 >/dev/null 2>&1; then fail nonlocal-route; fi
+          pass loopback-only
+          [[ "$(readlink -f /var/run)" == /run ]] || fail run-alias
+          for target in /run /tmp /var/tmp /dev/shm; do
+            echo "BEGIN namespace: mount-$target"
+            case "$target" in /run) opts=mode=0755,nosuid,nodev,noexec;; /dev/shm) opts=mode=1777,nosuid,nodev,noexec;; *) opts=mode=1777,nosuid,nodev;; esac
+            mount -t tmpfs -o "$opts" papelemi-qa-private "$target" >/dev/null 2>&1 || fail "mount-$target"
+            [[ "$(findmnt -n -o TARGET --target "$target")" == "$target" && "$(findmnt -n -o FSTYPE --target "$target")" == tmpfs ]] || fail "findmnt-$target"
+            printf '%s' private-qa-mount > "$target/.papelemi-qa-private-mount" || fail "marker-$target"
+            chmod 0444 "$target/.papelemi-qa-private-mount" || fail "mode-$target"
+            pass "mount-$target"
+          done
+          echo 'BEGIN namespace: setpriv'
+          exec setpriv --reuid="$3" --regid="$4" --clear-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all env -i PATH=/usr/bin:/bin HOME="$5" bash "$6" "$3" "$4" "$1" "$2" "$7"
+          NS
+          pass diagnostic-only
