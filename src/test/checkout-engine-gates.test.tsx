@@ -127,7 +127,7 @@ describe("checkout direct engine gate and stale async responses", () => {
     await waitFor(() => expect(api.quote).toHaveBeenCalledTimes(2));
     await act(async () => { older.resolve(quoteFor({ data: { items: [line] } }, "Cotação antiga")); });
     expect(screen.queryByText(/Cotação antiga/)).toBeNull();
-    expect(button().disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Conferindo valores…" }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { newer.resolve(quoteFor({ data: { items: [line] } }, "Cotação atual")); });
     expect(await screen.findByText(/Cotação atual/)).toBeTruthy();
   });
@@ -191,6 +191,29 @@ describe("request identity and confirmed order recovery (synthetic only)", () =>
     expect(api.order).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(CART_STORAGE_KEY)).toBe("[]");
     expect(localStorage.getItem(ORDER_REQUEST_KEY)).toBeNull();
+  });
+  it("does not submit stale consent changed while hashing", async () => {
+    const hashing = deferred<ArrayBuffer>();
+    vi.spyOn(webcrypto.subtle, "digest").mockReturnValueOnce(hashing.promise);
+    store([line]); mount(ready);
+    fireEvent.submit(await completeForm());
+    fireEvent.click(screen.getByRole("checkbox"));
+    await act(async () => { hashing.resolve(new ArrayBuffer(32)); });
+    expect(api.order).not.toHaveBeenCalled();
+    expect(api.toastError).toHaveBeenCalledWith("Os dados ou as escolhas mudaram. Confira a solicitação antes de enviar novamente.");
+    expect(localStorage.getItem(ORDER_REQUEST_KEY)).toBeNull();
+  });
+  it("does not remove or overwrite a different tab's request marker", async () => {
+    const response = deferred<typeof fakeOrder>();
+    api.order.mockReturnValue(response.promise);
+    store([line]); mount(ready);
+    fireEvent.submit(await completeForm());
+    await waitFor(() => expect(api.order).toHaveBeenCalledTimes(1));
+    const another = { id: "87654321-4321-4321-8321-cba987654321", createdAt: Date.now(), cartDigest: await hashCart([newLine]), submittedLineIds: [newLine.id], confirmed: true };
+    localStorage.setItem(ORDER_REQUEST_KEY, JSON.stringify(another));
+    await act(async () => { response.resolve(fakeOrder); });
+    expect(await screen.findByRole("heading", { name: "Encomenda recebida com carinho" })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(ORDER_REQUEST_KEY)!)).toEqual(another);
   });
   it("does not clear changed cart and persists only minimal confirmation", async () => {
     const response = deferred<typeof fakeOrder>();

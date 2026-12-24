@@ -37,8 +37,31 @@ export function persistOrderRequest(record: OrderRequestRecord): boolean {
   catch { return false; }
 }
 
-export function forgetOrderRequest() {
-  try { localStorage.removeItem(ORDER_REQUEST_KEY); } catch { /* retained idempotency is safe */ }
+function matchesConfirmation(record: OrderRequestRecord | null, expected: OrderRequestAttempt): boolean {
+  return Boolean(record && "confirmed" in record && record.confirmed && record.id === expected.id && record.cartDigest === expected.cartDigest &&
+    record.submittedLineIds.length === expected.submittedLineIds.length &&
+    record.submittedLineIds.every((id, index) => id === expected.submittedLineIds[index]));
+}
+
+/** Best-effort compare-before-write. localStorage is not an atomic multi-tab lock. */
+export function persistConfirmation(attempt: OrderRequestAttempt, expected: OrderRequestAttempt): boolean {
+  const saved = readOrderRequest();
+  if (saved.status !== "ready" || !saved.record || saved.record.id !== attempt.id) return false;
+  if (matchesConfirmation(saved.record, expected)) return true;
+  const current = saved.record;
+  if (!("confirmed" in current) || current.confirmed || current.createdAt !== attempt.createdAt || current.cartDigest !== attempt.cartDigest ||
+      current.submittedLineIds.length !== attempt.submittedLineIds.length || !current.submittedLineIds.every((id, index) => id === attempt.submittedLineIds[index])) return false;
+  return persistOrderRequest(expected);
+}
+
+/** Never remove another tab's request marker, or our original unconfirmed id. */
+export function forgetOrderRequestIfConfirmed(expected: OrderRequestAttempt): boolean {
+  try {
+    const saved = readOrderRequest();
+    if (saved.status !== "ready" || !matchesConfirmation(saved.record, expected)) return false;
+    localStorage.removeItem(ORDER_REQUEST_KEY);
+    return true;
+  } catch { return false; }
 }
 
 export function intersectsSubmittedLines(record: OrderRequestRecord | null, items: readonly CartItem[]): boolean {
@@ -65,10 +88,10 @@ export function selectOrderRequest(record: OrderRequestRecord | null, items: rea
   if (confirmedCartOverlap(record, items)) return null;
   if (record && "confirmed" in record && !record.confirmed && intersectsSubmittedLines(record, items)) return record;
   const now = Date.now();
-  const legacy = record && !("confirmed" in record) && now - record.createdAt < ORDER_REQUEST_TTL_MS;
+  const legacy = record && !("confirmed" in record) && now - record.createdAt < ORDER_REQUEST_TTL_MS ? record : null;
   return {
-    id: legacy ? record.id : newId(),
-    createdAt: legacy ? record.createdAt : now,
+    id: legacy?.id ?? newId(),
+    createdAt: legacy?.createdAt ?? now,
     cartDigest: digest,
     submittedLineIds: items.map((item) => item.id),
     confirmed: false,

@@ -6,7 +6,7 @@ import { brl } from "@/data/catalog";
 import { useCart } from "@/lib/cart";
 import { useCatalog } from "@/lib/catalog-store";
 import { validateEngineRow } from "@/lib/cart-catalog-integrity";
-import { confirmedCartOverlap, confirmOrderRequest, forgetOrderRequest, hashCart, persistOrderRequest, readOrderRequest, selectOrderRequest, type DecodedOrderRequest, type OrderRequestAttempt } from "@/lib/checkout-request-state";
+import { confirmedCartOverlap, confirmOrderRequest, forgetOrderRequestIfConfirmed, hashCart, persistConfirmation, persistOrderRequest, readOrderRequest, selectOrderRequest, type DecodedOrderRequest, type OrderRequestAttempt } from "@/lib/checkout-request-state";
 import { createOrder, getOrderQuote, validateCoupon } from "@/lib/shop.functions";
 import { cn } from "@/lib/utils";
 import { DeliveryMunicipalityField } from "@/components/checkout/DeliveryMunicipalityField";
@@ -116,6 +116,9 @@ function Checkout() {
   }), [canQuote, quoteCatalogRevision, quoteItems, coupon?.code, normalizedCep, form.state, selectedShippingOptionId, validCep]);
   const currentQuoteRequest = useRef(quoteRequest);
   currentQuoteRequest.current = quoteRequest;
+  const submissionContext = useMemo(() => ({ form, customerNotes, acceptedPrivacy, municipalityIbgeId }), [form, customerNotes, acceptedPrivacy, municipalityIbgeId]);
+  const currentSubmissionContext = useRef(submissionContext);
+  currentSubmissionContext.current = submissionContext;
   const currentCouponInput = useRef(couponInput);
   currentCouponInput.current = couponInput;
 
@@ -182,11 +185,15 @@ function Checkout() {
     submittingRef.current = true;
     setSending(true);
     const attemptRequest = quoteRequest;
+    const attemptContext = submissionContext;
     const submittedItems = items;
     let attempt: OrderRequestAttempt | null = null;
     try {
       const cartDigest = await hashCart(submittedItems);
-      if (currentQuoteRequest.current !== attemptRequest) return;
+      if (currentQuoteRequest.current !== attemptRequest || currentSubmissionContext.current !== attemptContext) {
+        toast.error("Os dados ou as escolhas mudaram. Confira a solicitação antes de enviar novamente.");
+        return;
+      }
       const saved = readOrderRequest();
       if (saved.status !== "ready") { setOrderStorage(saved); toast.error("Não foi possível verificar a solicitação anterior."); return; }
       attempt = selectOrderRequest(saved.record, submittedItems, cartDigest, () => crypto.randomUUID());
@@ -209,11 +216,11 @@ function Checkout() {
       } });
       completedRef.current = true;
       const confirmed = confirmOrderRequest(attempt, submittedItems, cartDigest);
-      const markerSaved = persistOrderRequest(confirmed);
+      const markerSaved = persistConfirmation(attempt, confirmed);
       const cartCleared = clear(submittedItems);
       if (cartCleared) {
-        forgetOrderRequest();
-        setOrderStorage({ status: "ready", record: null });
+        if (markerSaved) forgetOrderRequestIfConfirmed(confirmed);
+        setOrderStorage(readOrderRequest());
       } else {
         setOrderStorage({ status: "ready", record: confirmed });
       }
