@@ -30,7 +30,10 @@
     "src/test/catalog-store.test.tsx",
     "src/test/catalog-state.test.ts",
     "src/components/store/CatalogSection.tsx",
-    "src/test/catalog-storefront.test.tsx"
+    "src/test/catalog-storefront.test.tsx",
+    "src/components/store/CatalogNavigationState.tsx",
+    "src/components/store/RelatedProducts.tsx",
+    "src/test/catalog-shared-consumers.test.tsx"
   ],
   "include": [
     "src/**/*.d.ts"
