@@ -97,5 +97,10 @@ for _ in {1..60}; do
   sleep 1
 done
 [[ "$code" == 404 && ! -s "$QA_LEDGER" ]] || die "unknown route readiness unexpectedly read catalog or failed"
-PAPELEMI_SYNTHETIC_TRANSPORT_PROOF=1 timeout 240 node scripts/qa-local/papelemi-ssr-browser.mjs >"$QA_ROOT/test.log" 2>&1 || die "synthetic transport browser proof failed"
+if ! PAPELEMI_SYNTHETIC_TRANSPORT_PROOF=1 timeout 240 node scripts/qa-local/papelemi-ssr-browser.mjs >"$QA_ROOT/test.log" 2>&1; then
+  # Never emit the raw browser log. Only an exact static stage allowlist.
+  stage="$(grep -E '^PAPELEMI_QA_STAGE=(direct-ssr|sitemap|browser-launch|browser-context|hydration-navigate|hydration-click|hydration-assertions|client-navigation|admin-ssr|detail-routes|fixed-routes|missing-details|browser-privacy|write-report)$' "$QA_ROOT/test.log" | tail -n 1 || true)"
+  if [[ -n "$stage" ]]; then printf '%s\n' "$stage"; else printf '%s\n' 'PAPELEMI_QA_STAGE=before-first-check'; fi
+  die "synthetic transport browser proof failed"
+fi
 [[ -s "$QA_RESULT" ]] || die "synthetic result not generated"

@@ -32,7 +32,10 @@ function privateSafe(text, label) {
     assert.ok(!text.includes(marker), label+" contains unexpected private identifier "+marker);
   }
 }
+// Only stable diagnostic IDs; no URLs, response bodies, errors or credentials.
+const stage = (name) => { if (synthetic) console.log(`PAPELEMI_QA_STAGE=${name}`); };
 const report = { mode: synthetic ? "synthetic-transport-not-database" : "local-postgrest", seedRoutes: expected.length, assertions: [] };
+stage("direct-ssr");
 let from = count();
 const response = await fetch(BASE+"/loja", { redirect: "manual" });
 assert.equal(response.status, 200);
@@ -42,6 +45,7 @@ privateSafe(html, "SSR catalog HTML");
 assertPair(from, "direct SSR /loja");
 report.assertions.push("actual-start-ssr-single-engine-pair");
 
+stage("sitemap");
 from = count();
 const sitemap = await fetch(BASE+"/sitemap.xml", { redirect: "manual" });
 assert.equal(sitemap.status, 200);
@@ -51,7 +55,9 @@ assert.deepEqual(actual, expected, "versioned seed sitemap (not live official in
 assertPair(from, "sitemap read");
 report.assertions.push("seed-sitemap-exact-21");
 
+stage("browser-launch");
 const browser = await chromium.launch({ headless: true, env: { PATH: process.env.PATH, HOME: process.env.HOME, PLAYWRIGHT_BROWSERS_PATH } });
+stage("browser-context");
 const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 const unexpected = [];
 await ctx.route("**/*", async route => {
@@ -79,19 +85,23 @@ page.on("response", response => {
 page.on("pageerror", () => errors.push("pageerror"));
 page.on("console", msg => { if (msg.type() === "error") errors.push("console-error"); });
 try {
+  stage("hydration-navigate");
   from = count();
   const direct = await page.goto(BASE+"/loja", { waitUntil: "domcontentloaded", timeout: 30000 });
   assert.equal(direct.status(), 200);
+  stage("hydration-click");
   await page.getByRole("button", { name: "Abrir busca" }).click();
   await page.getByRole("textbox", { name: "Buscar produtos" }).waitFor({ state: "visible", timeout: 15000 });
   // A real click on a React state-driven control proves hydration, not just HTML availability.
   await page.waitForTimeout(1000);
+  stage("hydration-assertions");
   const hydratedHtml = await page.content();
   if (synthetic) assert.match(hydratedHtml, /QA TRANSPORT — Caderneta de Saúde/);
   privateSafe(hydratedHtml, "hydrated catalog");
   assertPair(from, "fresh browser SSR+hydration");
   report.assertions.push("fresh-browser-hydration-no-second-catalog");
 
+  stage("client-navigation");
   from = count();
   await page.getByRole("link", { name: "PapeLemi — início", exact: true }).first().click();
   await page.waitForURL(BASE+"/");
@@ -99,6 +109,7 @@ try {
   assertPair(from, "public client navigation");
   report.assertions.push("navigation-revalidates-once");
 
+  stage("admin-ssr");
   from = count();
   if (synthetic) {
     // Transport stub deliberately does not simulate auth. Verify actual admin entry SSR, not login.
@@ -114,6 +125,7 @@ try {
   }
   report.assertions.push(synthetic ? "admin-ssr-no-catalog-no-auth-simulated" : "admin-no-catalog-request");
 
+  stage("unknown-404");
   const afterAdmin = count();
   const missing = await fetch(BASE+"/qa-nao-existe", { redirect: "manual" });
   assert.equal(missing.status, 404);
@@ -123,6 +135,7 @@ try {
 
   // Use HTTP rather than clicking every product: this checks the real Start server route contract
   // while avoiding checkout, tracking, payment, login, and mutations entirely.
+  stage("detail-routes");
   for (const target of [...categories.map(x => "/categoria/"+x), ...products.map(x => "/produto/"+x)]) {
     const res = await fetch(BASE+target, { redirect: "manual" });
     assert.equal(res.status, 200, target);
@@ -131,19 +144,23 @@ try {
     assert.ok(body.includes("application/ld+json"), target+" missing JSON-LD");
     privateSafe(body, target);
   }
+  stage("fixed-routes");
   for (const target of fixed) {
     const res = await fetch(BASE+target, { redirect: "manual" });
     assert.equal(res.status, 200, target);
     privateSafe(await res.text(), target);
   }
+  stage("missing-details");
   assert.equal((await fetch(BASE+"/produto/qa-inexistente", { redirect: "manual" })).status, 404);
   assert.equal((await fetch(BASE+"/categoria/qa-inexistente", { redirect: "manual" })).status, 404);
   report.assertions.push("all-21-local-seed-routes-and-missing-detail-404");
+  stage("browser-privacy");
   await Promise.all(scriptChecks);
   assert.deepEqual(unexpected, [], "unexpected browser requests blocked (no external fallback)");
   assert.deepEqual(errors, [], "browser console/page errors (details withheld)");
   assert.ok(records().every(r => r.kind === "forward"), "local proxy rejected or failed a request");
   report.assertions.push("no-proxy-rejections-browser-external-or-service-key-leaks");
+  stage("write-report");
   fs.writeFileSync(QA_RESULT, JSON.stringify(report, null, 2)+"\n", { mode: 0o600 });
   console.log(synthetic ? "PAPELEMI_SYNTHETIC_TRANSPORT_SSR_QA_PASS_NOT_DATABASE" : "PAPELEMI_LOCAL_POSTGREST_SSR_QA_PASS", report.assertions.length);
 } finally { await ctx.close(); await browser.close(); }
