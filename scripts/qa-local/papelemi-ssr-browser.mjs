@@ -89,9 +89,17 @@ try {
   from = count();
   const direct = await page.goto(BASE+"/loja", { waitUntil: "domcontentloaded", timeout: 30000 });
   assert.equal(direct.status(), 200);
+  // Engine Header exposes "Carregando carrinho" on SSR. Only the CartProvider
+  // effect may transition a fresh, empty browser to "Carrinho, 0 itens".
+  // Require that observable React readiness before the single real click.
+  stage("hydration-ready");
+  await page.getByRole("link", { name: "Carrinho, 0 itens", exact: true }).waitFor({ state: "visible", timeout: 30000 });
   stage("hydration-click");
-  await page.getByRole("button", { name: "Abrir busca" }).click();
-  await page.getByRole("textbox", { name: "Buscar produtos" }).waitFor({ state: "visible", timeout: 15000 });
+  await page.getByRole("button", { name: "Abrir busca", exact: true }).click({ timeout: 15000 });
+  stage("hydration-expanded");
+  await page.locator('button[aria-label="Abrir busca"][aria-expanded="true"]').waitFor({ state: "visible", timeout: 15000 });
+  stage("hydration-textbox");
+  await page.getByRole("textbox", { name: "Buscar produtos", exact: true }).waitFor({ state: "visible", timeout: 15000 });
   // A real click on a React state-driven control proves hydration, not just HTML availability.
   await page.waitForTimeout(1000);
   stage("hydration-assertions");
