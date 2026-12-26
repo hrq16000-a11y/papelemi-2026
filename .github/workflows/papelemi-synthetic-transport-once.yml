@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 878250abd662d2ae49170b9bbb35c6002f37d4fa
+          ref: 812125935b50ebd90d36e7c28444f2cfcc7cc29e
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -33,5 +33,5 @@ jobs:
       - name: Synthetic transport SSR and fresh browser only
         env:
           PAPELEMI_RUN_SYNTHETIC_TRANSPORT_QA: '1'
-          PAPELEMI_QA_EXPECT_SHA: 878250abd662d2ae49170b9bbb35c6002f37d4fa
+          PAPELEMI_QA_EXPECT_SHA: 812125935b50ebd90d36e7c28444f2cfcc7cc29e
         run: bash scripts/qa-local/papelemi-ssr-synthetic-runner.sh
