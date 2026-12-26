@@ -10,6 +10,7 @@ for c in docker dockerd ip sudo timeout jq sha256sum; do command -v "$c" >/dev/n
 sudo -n true || die sudo
 root="$(mktemp -d /tmp/pl-docker-proof.XXXXXX)"
 ns="pl-proof-${root##*.}"
+[[ "$root" =~ ^/tmp/pl-docker-proof\.[A-Za-z0-9]{6}$ && "$ns" =~ ^pl-proof-[A-Za-z0-9]{6}$ ]] || die temp-guard
 pid=""
 D() { sudo -n env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$root" docker --host "unix://$root/docker.sock" "$@"; }
 N() { sudo -n ip netns exec "$ns" "$@"; }
@@ -45,7 +46,8 @@ sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$root" docker --host unix:/
 source_id="$(sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$root" docker --host unix:///var/run/docker.sock image inspect -f '{{.Id}}' "$image")"
 [[ "$source_id" =~ ^sha256:[a-f0-9]{64}$ ]] || die image-id
 sudo ip netns add "$ns"
-sudo mkdir "/etc/netns/$ns"
+sudo mkdir -p "/etc/netns/$ns" || die resolver-directory
+[[ -d "/etc/netns/$ns" && ! -L "/etc/netns/$ns" ]] || die resolver-directory
 printf 'nameserver 192.0.2.53\noptions timeout:1 attempts:1\n' | sudo tee "/etc/netns/$ns/resolv.conf" >/dev/null
 N ip link set lo up
 [[ "$(N ip -o link show | wc -l)" == 1 ]] || die initial-links
