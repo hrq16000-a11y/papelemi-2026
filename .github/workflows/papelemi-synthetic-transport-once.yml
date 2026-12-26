@@ -16,12 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: c17dbe7f9a27d1d4d854332819a052d0559b48dd
+          ref: 9e6a7cab2d94e3cef8cbe024502b52e627263546
           persist-credentials: false
       - name: Parse and prove Docker namespace egress (no DB)
         env:
           PAPELEMI_RUN_DOCKER_NET_PROOF: '1'
-          PAPELEMI_QA_EXPECT_SHA: c17dbe7f9a27d1d4d854332819a052d0559b48dd
+          PAPELEMI_QA_EXPECT_SHA: 9e6a7cab2d94e3cef8cbe024502b52e627263546
         run: |
           bash -n scripts/qa-local/papelemi-docker-net-proof.sh
           bash scripts/qa-local/papelemi-docker-net-proof.sh
