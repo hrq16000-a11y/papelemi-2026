@@ -9,6 +9,9 @@
 - Reuso do contrato RPC da PR #33 sem implementação duplicada.
 - Adição do adaptador TypeScript de contexto administrativo.
 - Adição da matriz CRUD F2 e da documentação backend.
+- Branch publicada e PR draft criada: https://github.com/hrq16000-a11y/papelemi-2026/pull/51
+- SHA inicial verificado: `f3cf0b50bd2031782140bb6ae252074e5b575667`.
+- SHA da implementação: `189fb30` (commit completo a ser registrado após esta atualização).
 
 ## Em andamento
 
