@@ -4,7 +4,9 @@
 
 **IMPLEMENTADO no repositório remoto de referência:** a cadeia de PRs #33/#34/#35 versiona o contrato R14.2, mas nenhuma dessas PRs está integrada à `main`. A branch atual foi criada sobre `main`.
 
-**PARCIAL nesta branch:** documentação versionada, identificação canônica, adaptador TypeScript das três RPCs e testes unitários de normalização.
+**IMPLEMENTADO nesta branch:** adaptador testável por injeção para as três RPCs, validação de sessão, UUID, resposta confirmada e testes sintéticos de autorização no cliente.
+
+**PARCIAL nesta branch:** contrato SQL versionado separadamente para resolução/avalidação local. Ele não cria uma migration ativa e não foi aplicado.
 
 **AUSENTE nesta branch:** migration nova, RLS no esquema atual e teste local pgTAP para o contexto multiloja.
 

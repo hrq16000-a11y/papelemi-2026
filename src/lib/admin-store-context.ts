@@ -18,6 +18,16 @@ interface StoreRpcRow {
   role: "admin" | "staff" | string;
 }
 
+export interface AdminStoreRpcClient {
+  auth: {
+    getSession(): Promise<{ data: { session: unknown | null }; error: unknown | null }>;
+  };
+  rpc(
+    functionName: "get_user_stores" | "set_store_context" | "clear_store_context",
+    params?: Record<string, unknown>,
+  ): Promise<{ data: unknown; error: unknown | null }>;
+}
+
 function firstRow(value: unknown): StoreRpcRow | null {
   if (Array.isArray(value)) return (value[0] as StoreRpcRow | undefined) ?? null;
   if (value && typeof value === "object") return value as StoreRpcRow;
@@ -43,49 +53,64 @@ export function toAdminStoreOption(row: StoreRpcRow): AdminStoreOption {
   };
 }
 
-async function requireAuthenticatedSession(): Promise<void> {
-  const { data, error } = await supabase.auth.getSession();
-  if (error) throw error;
-  if (!data.session) {
-    throw new Error("Sessão expirada. Entre novamente para continuar.");
+export function createAdminStoreContextAdapter(
+  client: AdminStoreRpcClient = supabase as unknown as AdminStoreRpcClient,
+) {
+  async function requireAuthenticatedSession(): Promise<void> {
+    const { data, error } = await client.auth.getSession();
+    if (error) throw error;
+    if (!data.session) {
+      throw new Error("Sessão expirada. Entre novamente para continuar.");
+    }
   }
+
+  return {
+    async getUserStores(): Promise<AdminStoreOption[]> {
+      await requireAuthenticatedSession();
+      const { data, error } = await client.rpc("get_user_stores");
+      if (error) throw error;
+      if (!Array.isArray(data)) {
+        throw new Error("O backend retornou uma lista de lojas inválida.");
+      }
+      return data.map((row: StoreRpcRow) => toAdminStoreOption(row));
+    },
+
+    async setStoreContext(storeId: string): Promise<AdminStoreOption> {
+      await requireAuthenticatedSession();
+      if (!isUuid(storeId)) {
+        throw new Error("O identificador da loja é inválido.");
+      }
+
+      const { data, error } = await client.rpc("set_store_context", {
+        _store_id: storeId,
+      });
+      if (error) throw error;
+
+      const row = firstRow(data);
+      if (!row) {
+        throw new Error("O backend não confirmou a loja ativa.");
+      }
+
+      const store = toAdminStoreOption(row);
+      if (store.storeId !== storeId) {
+        throw new Error("O backend confirmou uma loja diferente da solicitada.");
+      }
+      return store;
+    },
+
+    async clearStoreContext(): Promise<void> {
+      await requireAuthenticatedSession();
+      const { error } = await client.rpc("clear_store_context");
+      if (error) throw error;
+    },
+  };
 }
 
-export async function getUserStores(): Promise<AdminStoreOption[]> {
-  await requireAuthenticatedSession();
-  const { data, error } = await (supabase as any).rpc("get_user_stores");
-  if (error) throw error;
-  if (!Array.isArray(data)) {
-    throw new Error("O backend retornou uma lista de lojas inválida.");
-  }
-  return data.map((row: StoreRpcRow) => toAdminStoreOption(row));
-}
+const defaultAdminStoreContextAdapter = createAdminStoreContextAdapter();
 
-export async function setStoreContext(storeId: string): Promise<AdminStoreOption> {
-  await requireAuthenticatedSession();
-  if (!isUuid(storeId)) {
-    throw new Error("O identificador da loja é inválido.");
-  }
-
-  const { data, error } = await (supabase as any).rpc("set_store_context", {
-    _store_id: storeId,
-  });
-  if (error) throw error;
-
-  const row = firstRow(data);
-  if (!row) {
-    throw new Error("O backend não confirmou a loja ativa.");
-  }
-
-  const store = toAdminStoreOption(row);
-  if (store.storeId !== storeId) {
-    throw new Error("O backend confirmou uma loja diferente da solicitada.");
-  }
-  return store;
-}
-
-export async function clearStoreContext(): Promise<void> {
-  await requireAuthenticatedSession();
-  const { error } = await (supabase as any).rpc("clear_store_context");
-  if (error) throw error;
-}
+export const getUserStores = () =>
+  defaultAdminStoreContextAdapter.getUserStores();
+export const setStoreContext = (storeId: string) =>
+  defaultAdminStoreContextAdapter.setStoreContext(storeId);
+export const clearStoreContext = () =>
+  defaultAdminStoreContextAdapter.clearStoreContext();
