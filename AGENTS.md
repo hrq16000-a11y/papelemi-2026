@@ -75,3 +75,10 @@ use the editor.
 - Minimização: não persistir nem enviar IP bruto, coordenadas GPS, identificadores da operadora ou endereço preciso em lead, URL, analytics ou logs. Quando necessário, manter somente município, UF, ID IBGE e procedência mínima; coordenadas usadas para reverse geocoding devem ser descartadas imediatamente. Município/UF não é dado sensível por si só; associado a pessoa identificável pode ser dado pessoal comum e continua sujeito à finalidade e minimização da LGPD.
 - Validar o par também no servidor. Falha/indisponibilidade do provedor não pode bloquear o funil, alterar a cobertura comercial ou gerar uma localidade fictícia. Não introduzir provedor pago, banco novo ou custo recorrente sem autorização.
 - QA obrigatório: Curitiba/PR e Palmas/TO; pares incompatíveis rejeitados; cidade homônima; VPN/rede móvel; GeoIP indisponível; país diferente; correção manual antes/depois da resposta assíncrona; permissão GPS negada; navegação por teclado; 390/768/1440; SSR/sem JS. Não realizar submissão real em QA.
+
+## Alinhamento global Cinematic Motion 360° (12/12/2026)
+
+- Diretriz complementar para novas páginas públicas, campanhas e redesigns materiais: `docs/skills/CINEMATIC_MOTION_360_ECOSYSTEM_ADOPTION.md`.
+- Preservar `docs/skills/ANTI_GENERIC_EXPERIENCE.md` e os contratos locais de catálogo, personalização, carrinho, encomendas, Supabase, privacidade, pagamentos e publicação. A linguagem visual deve ser própria do PapeLemi; não copiar a composição de referências ou outros portais.
+- Registro documental apenas; não autoriza alterações de runtime, catálogo, banco, migrations, Lovable, integrações ou produção.
+- Fonte transversal de coordenação/precedência: [EncontreUm Platform, seção 14](https://github.com/hrq16000-a11y/encontreum-platform/blob/89c044755ccf2dd3658e460e2d9574139880217d/docs/UNIVERSAL-ECOSYSTEM-CORE.md#14-alinhamento-dos-portais-e-adoção-do-motor--28122026). O documento local adapta a experiência à PapeLemi, sem criar um segundo motor ou substituir GEO, contratos de comércio, isolamento e gates.
