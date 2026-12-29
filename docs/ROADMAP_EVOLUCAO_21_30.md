@@ -31,3 +31,5 @@ Continuidade do [contrato permanente](CONTRATO_SEO_CONHECIMENTO_IA.md), que cont
 - **Validação:** revisão documental do AGENTS.md, README, padrão anti-site genérico e arquivos de referência. Codex review da PR apontou somente a ausência deste checkpoint; este registro endereça esse apontamento. Sem testes funcionais, pois o diff é documental.
 - **Em andamento:** PR #37 aberta, documentação aguardando revisão/merge normal.
 - **Pendente:** revisar e integrar a PR #37 após a confirmação dos gates documentais. Implementação visual futura somente em escopo próprio, com baseline e QA responsivo/reduced-motion; não executar migração em massa.
+
+- **Reconciliação 29/12/2026:** mantida a norma GEO constitucional posterior na main `f3cf0b50`; diretriz local vinculada à EncontreUm Platform §14 (`89c04475`). Apenas os três arquivos documentais da PR #37, nenhuma mudança de runtime ou de produção. F1/F2/F3.1/F4 seguem independentes e não homologadas por esta documentação.

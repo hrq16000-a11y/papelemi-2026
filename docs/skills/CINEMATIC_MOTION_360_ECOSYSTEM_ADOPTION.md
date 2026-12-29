@@ -9,6 +9,8 @@ Registrar no PapeLemi o padrão global de experiência solicitado pelo responsá
 
 Este documento soma a `AGENTS.md`, `docs/skills/ANTI_GENERIC_EXPERIENCE.md` e aos contratos existentes de catálogo, Supabase, carrinho, encomendas, privacidade, SEO, acessibilidade e publicação. Não substitui nem flexibiliza nenhuma regra local. É documental e não autoriza mudanças de runtime, dependências, banco, pagamentos, Lovable, domínio ou produção.
 
+A coordenação transversal segue [EncontreUm Platform §14](https://github.com/hrq16000-a11y/encontreum-platform/blob/89c044755ccf2dd3658e460e2d9574139880217d/docs/UNIVERSAL-ECOSYSTEM-CORE.md#14-alinhamento-dos-portais-e-adoção-do-motor--28122026) (versão observada `89c04475`): engenharia e critérios compartilhados, identidade e conteúdo próprios por loja. Esta adaptação não é contrato de API nem prova de adoção funcional do motor de comércio. A precedência GEO posterior em `AGENTS.md` permanece integral.
+
 ## 2. Referências estudadas — princípios a adaptar
 
 As referências são repertório de recursos e estrutura. Não copiar identidade, layout, assets, texto, código, coreografia completa ou fluxo comercial.
