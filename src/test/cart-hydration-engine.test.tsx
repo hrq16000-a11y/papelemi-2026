@@ -232,7 +232,7 @@ describe("carrinho engine utiliza somente catálogo autorizado", () => {
       fireEvent.click(more);
       const add = screen.getByRole("button", { name: /Adicionar ao carrinho/ });
       expect(add.textContent).toContain(brl(product.price * MAX_CART_LINE_QTY));
-      expect(screen.getByRole("status").textContent).toContain(String(MAX_CART_LINE_QTY));
+      expect(screen.getByText(`Limite de ${MAX_CART_LINE_QTY} unidades por item no carrinho. A disponibilidade será confirmada na encomenda.`).getAttribute("role")).toBe("status");
       fireEvent.click(add);
       const saved = stored();
       expect(saved.status).toBe("ready");
