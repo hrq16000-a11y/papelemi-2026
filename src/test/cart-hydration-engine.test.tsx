@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useLayoutEffect, type ComponentType, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { brl, type Product } from "@/data/catalog";
-import { CART_STORAGE_KEY, decodeCartItems } from "@/lib/cart-storage";
+import { CART_STORAGE_KEY, MAX_CART_LINE_QTY, decodeCartItems } from "@/lib/cart-storage";
 import { CartProvider, useCart, type CartItem } from "@/lib/cart";
 import { CatalogProvider } from "@/lib/catalog-store";
 import type { CatalogSnapshot } from "@/lib/catalog-state";
@@ -217,6 +217,45 @@ describe("carrinho engine utiliza somente catálogo autorizado", () => {
     expect(screen.getByText(/Preço inválido cadastrado/)).toBeTruthy();
     expect(screen.queryByText(brl(0), { normalizer: (text) => text })).toBeNull();
     assertNoTotal();
+  });
+  it("keeps PDP displayed quantity and price identical to stored quantity at the existing limit", () => {
+    const originalMinimum = product.minQty;
+    try {
+      product.minQty = MAX_CART_LINE_QTY - 1;
+      mount(ready, <ProductPage />);
+      const more = screen.getByRole("button", { name: "Aumentar" }) as HTMLButtonElement;
+      const less = screen.getByRole("button", { name: "Diminuir" }) as HTMLButtonElement;
+      expect(less.disabled).toBe(true);
+      fireEvent.click(more);
+      expect(more.disabled).toBe(true);
+      expect(less.disabled).toBe(false);
+      fireEvent.click(more);
+      const add = screen.getByRole("button", { name: /Adicionar ao carrinho/ });
+      expect(add.textContent).toContain(brl(product.price * MAX_CART_LINE_QTY));
+      expect(screen.getByRole("status").textContent).toContain(String(MAX_CART_LINE_QTY));
+      fireEvent.click(add);
+      const saved = stored();
+      expect(saved.status).toBe("ready");
+      if (saved.status !== "ready") throw new Error("unexpected corrupt storage");
+      expect(saved.items[0]?.qty).toBe(MAX_CART_LINE_QTY);
+      expect(api.success).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalMinimum === undefined) delete product.minQty;
+      else product.minQty = originalMinimum;
+    }
+  });
+  it("does not offer a silent increase above the existing limit in the cart", () => {
+    const maximumLine = { ...line, qty: MAX_CART_LINE_QTY };
+    store([maximumLine]);
+    mount(ready);
+    const more = screen.getByRole("button", { name: "Aumentar quantidade" }) as HTMLButtonElement;
+    expect(more.disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toContain(String(MAX_CART_LINE_QTY));
+    fireEvent.click(more);
+    expect(stored()).toEqual({ status: "ready", items: [maximumLine] });
+    fireEvent.click(screen.getByRole("button", { name: "Diminuir quantidade" }));
+    expect(more.disabled).toBe(false);
+    expect(stored()).toEqual({ status: "ready", items: [{ ...maximumLine, qty: MAX_CART_LINE_QTY - 1 }] });
   });
   it("ProductDetail does not report success if stored cart rejects an add", () => {
     const raw = "{corrompido";

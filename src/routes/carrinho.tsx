@@ -4,6 +4,7 @@ import { brl, finalPrice } from "@/data/catalog";
 import type { ReactNode } from "react";
 import { useCatalog } from "@/lib/catalog-store";
 import { useCart } from "@/lib/cart";
+import { MAX_CART_LINE_QTY } from "@/lib/cart-storage";
 import { aiField } from "@/lib/product-personalization";
 import { validateEngineRow, type CartRow } from "@/lib/cart-catalog-integrity";
 
@@ -86,12 +87,13 @@ function CartContents({ rows, cart, allowCheckout, storageReady, blockedReason }
                 {validationError && <p role="status" className="mt-2 text-sm text-destructive">{validationError} <Link to="/produto/$slug" params={{ slug: p.slug }} className="underline">Revisar produto</Link></p>}
                 <div className="mt-3 flex items-center gap-3">
                   <div className="flex items-center border border-border text-sm">
-                    <button type="button" aria-label="Diminuir quantidade" onClick={() => setQty(i.id, Math.max(p.minQty ?? 1, i.qty - 1))} className="p-2"><Minus className="size-3" /></button>
+                    <button type="button" aria-label="Diminuir quantidade" disabled={!storageReady || i.qty <= (p.minQty ?? 1)} onClick={() => setQty(i.id, Math.max(p.minQty ?? 1, i.qty - 1))} className="p-2 disabled:cursor-not-allowed disabled:opacity-40"><Minus className="size-3" /></button>
                     <span className="w-8 text-center tabular-nums">{i.qty}</span>
-                    <button type="button" aria-label="Aumentar quantidade" onClick={() => setQty(i.id, i.qty + 1)} className="p-2"><Plus className="size-3" /></button>
+                    <button type="button" aria-label="Aumentar quantidade" disabled={!storageReady || i.qty >= MAX_CART_LINE_QTY} onClick={() => setQty(i.id, Math.min(MAX_CART_LINE_QTY, i.qty + 1))} className="p-2 disabled:cursor-not-allowed disabled:opacity-40"><Plus className="size-3" /></button>
                   </div>
                   <button type="button" aria-label={"Remover " + p.name} onClick={() => remove(i.id)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /> Remover</button>
                 </div>
+                {i.qty >= MAX_CART_LINE_QTY && <p role="status" className="mt-2 text-xs text-muted-foreground">Limite de {MAX_CART_LINE_QTY} unidades por item.</p>}
               </div>
             </li>
           ) : (

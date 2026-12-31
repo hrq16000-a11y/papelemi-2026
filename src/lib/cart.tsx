@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { CART_STORAGE_KEY, decodeCartItems, type StoredCartItem } from "@/lib/cart-storage";
+import { CART_STORAGE_KEY, MAX_CART_LINE_QTY, decodeCartItems, type StoredCartItem } from "@/lib/cart-storage";
 
 export type CartItem = StoredCartItem;
 export type CartStorageStatus = "loading" | "ready" | "unavailable";
@@ -22,7 +22,7 @@ function sameCartSnapshot(left: readonly CartItem[], right: readonly CartItem[])
       Object.keys(item.options).length === Object.keys(other.options).length && Object.entries(item.options).every(([key, value]) => other.options[key] === value));
   });
 }
-const clampQty = (q: number) => Number.isFinite(q) ? Math.max(1, Math.min(999, Math.trunc(q))) : null;
+const clampQty = (q: number) => Number.isFinite(q) ? Math.max(1, Math.min(MAX_CART_LINE_QTY, Math.trunc(q))) : null;
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
