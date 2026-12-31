@@ -19,6 +19,20 @@ const records=()=>fs.existsSync(QA_LEDGER)?fs.readFileSync(QA_LEDGER,"utf8").spl
 const digest=id=>createHash("sha256").update(id).digest("hex");
 const seedImageNames=new Set(["caderneta-ursinho-clean.jpg","planner-devocional-masculino.jpg","marca-pagina-magnetico.jpg","caixa-porta-chocolate.jpg","caderneta-astronauta-luxo.jpg","caderneta-raio-de-sol.jpg","bloco-anotacoes-capa-dura.jpg","bloco-notas-9x11.jpg"]);
 const assertions=[];
+function devServerFn(url,file,exportName){
+  try{
+    const id=url.pathname.slice("/_serverFn/".length);
+    if(!/^[A-Za-z0-9_-]+$/.test(id)||Buffer.from(id,"base64url").toString("base64url")!==id)return false;
+    const decoded=JSON.parse(Buffer.from(id,"base64url").toString("utf8"));
+    return Object.keys(decoded).sort().join(",")==="export,file"&&decoded.file===file+"?tss-serverfn-split"&&decoded.export===exportName+"_createServerFn_handler";
+  }catch{return false;}
+}
+function exactCityPayload(raw){
+  try{
+    const parsed=JSON.parse(raw),root=parsed.t, data=root.p.v[0], query=data.p.v[0];
+    return root.t===10&&JSON.stringify(root.p.k)==='["data"]'&&root.p.v.length===1&&data.t===10&&JSON.stringify(data.p.k)==='["query"]'&&data.p.v.length===1&&query.t===1&&query.s==="Curiti";
+  }catch{return false;}
+}
 async function control(body){
   const r=await fetch(STUB+"/__qa_control",{method:"POST",headers:{"content-type":"application/json","x-qa-control":"fixture-f31-no-credential"},body:JSON.stringify(body),redirect:"error"});
   assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true});
@@ -31,7 +45,7 @@ try{
     await control({reset:scenario});
     const from=records().length;
     const ctx=await browser.newContext({serviceWorkers:"block",viewport:{width:390,height:844}});
-    const unexpected=[],errors=[],scriptChecks=[],submits=[],quotes=[];
+    const unexpected=[],errors=[],scriptChecks=[],submits=[],quotes=[],municipality=[];
     await ctx.addInitScript(({line,base})=>{if(location.origin===base&&!localStorage.getItem("qa-f31-seeded")){localStorage.setItem("papelemi-cart",JSON.stringify([line]));localStorage.setItem("qa-f31-seeded","1");}}, {line,base:BASE});
     await ctx.route("**/*",async route=>{
       const request=route.request(),url=new URL(request.url()),method=request.method();
@@ -41,9 +55,12 @@ try{
         const body=request.postData()??"";
         // TanStack's serialized payload includes the actual fixture field names. Only these two
         // checkout call shapes are accepted here; RPC stub independently validates identity/body.
+        if(body.length<=1000&&devServerFn(url,"/src/lib/brazilian-municipalities.functions.ts","searchPapeLemiMunicipalityOptions")&&exactCityPayload(body)){
+          municipality.push(1);return route.continue();
+        }
         if(body.length<=12000&&body.includes(slug)&&body.includes('"items"')){
-          if(body.includes('"requestId"')&&body.includes("qa@example.invalid")&&body.includes('"quoteToken"')){submits.push(1);return route.continue();}
-          if(!body.includes('"requestId"')&&!body.includes('"customer"')){quotes.push(1);return route.continue();}
+          if(devServerFn(url,"/src/lib/shop.functions.ts","createOrder")&&body.includes('"requestId"')&&body.includes("qa@example.invalid")&&body.includes('"quoteToken"')){submits.push(1);return route.continue();}
+          if(devServerFn(url,"/src/lib/shop.functions.ts","getOrderQuote")&&!body.includes('"requestId"')&&!body.includes('"customer"')){quotes.push(1);return route.continue();}
         }
       }
       if(method==="GET"&&["papelemi.com.br","www.papelemi.com.br"].includes(url.hostname)&&url.protocol==="https:"&&!url.search&&!url.hash&&url.pathname.startsWith("/images/papelemi/")){
@@ -78,6 +95,7 @@ try{
       stage(scenario+"-city");
       await page.getByRole("combobox",{name:/Cidade e UF/}).fill("Curiti");
       await page.getByRole("option",{name:"Curitiba/PR",exact:true}).click({timeout:20000});
+      assert.equal(municipality.length,1,"one exact synthetic municipality search");
       stage(scenario+"-freight");
       await page.getByRole("textbox",{name:"CEP",exact:true}).fill("80000000");
       await page.getByRole("radio",{name:/Frete a combinar/}).click({timeout:20000});
@@ -140,6 +158,7 @@ try{
       for(const row of records().slice(from))if(row.kind==="rejected")console.log("PAPELEMI_F31_DIAG=stub-"+row.reason);else if(row.kind==="nonlocal-fetch-rejected")console.log("PAPELEMI_F31_DIAG=nonlocal-fetch-rejected");
       console.log("PAPELEMI_F31_DIAG="+(quotes.length?"quote-post-present":"quote-post-absent"));
       console.log("PAPELEMI_F31_DIAG="+(submits.length?"order-post-present":"order-post-absent"));
+      console.log("PAPELEMI_F31_DIAG="+(municipality.length?"municipality-post-present":"municipality-post-absent"));
       console.log("PAPELEMI_F31_DIAG="+(records().slice(from).some(r=>r.kind==="ibge-fixture")?"ibge-present":"ibge-absent"));
       throw e;
     }finally{await ctx.close();}
