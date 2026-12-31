@@ -100,8 +100,9 @@ done
 [[ "$code" == 404 && ! -s "$QA_LEDGER" ]] || die "unknown route readiness unexpectedly read catalog or failed"
 if ! PAPELEMI_SYNTHETIC_TRANSPORT_PROOF=1 timeout 240 node scripts/qa-f31/browser.mjs >"$QA_ROOT/test.log" 2>&1; then
   # Never emit the raw browser log. Only an exact static stage allowlist.
-  stage="$(grep -E '^PAPELEMI_QA_STAGE=(browser-launch|preflight-quote|preflight-rejection|preflight-retry|rpc-quote|rpc-rejection|rpc-retry|shipping-quote|shipping-rejection|shipping-retry|browser-privacy|write-report)$' "$QA_ROOT/test.log" | tail -n 1 || true)"
+  stage="$(grep -E '^PAPELEMI_QA_STAGE=(browser-launch|(preflight|rpc|shipping)-(navigate|initial-quote|fields|city|freight|ready|rejection|retry)|browser-privacy|write-report)$' "$QA_ROOT/test.log" | tail -n 1 || true)"
   if [[ -n "$stage" ]]; then printf '%s\n' "$stage"; else printf '%s\n' 'PAPELEMI_QA_STAGE=before-first-check'; fi
+  grep -E '^PAPELEMI_F31_DIAG=(local-post-path|local-post-header|local-post-fixture-slug|local-post-payload|local-post-other|local-other|external-other|pageerror|console-error|service-key-leak|script-body-unavailable|stub-(control-shape|control-case|credential|post-auth|rate-limit-shape|order-shape|stale-order-reached-rpc|method-profile|url|path|select|order|in-unrecognized|query|unknown-field|invalid-request)|nonlocal-fetch-rejected|quote-post-present|quote-post-absent|order-post-present|order-post-absent|ibge-present|ibge-absent)$' "$QA_ROOT/test.log" | sort -u || true
   die "synthetic transport browser proof failed"
 fi
 [[ -s "$QA_RESULT" ]] || die "synthetic result not generated"

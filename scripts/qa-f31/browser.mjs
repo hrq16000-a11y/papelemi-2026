@@ -50,7 +50,7 @@ try{
         const name=url.pathname.slice("/images/papelemi/".length);
         if(seedImageNames.has(name))return route.fulfill({path:path.join(QA_REPO,"public/images/papelemi",name),contentType:"image/jpeg"});
       }
-      unexpected.push({kind:"browser-request-rejected",local:url.origin===BASE,method});
+      unexpected.push({kind: url.origin===BASE && method==="POST" ? (!url.pathname.startsWith("/_serverFn/") ? "local-post-path" : !request.headers()["x-tsr-serverfn"] ? "local-post-header" : !request.postData()?.includes(slug) ? "local-post-fixture-slug" : !request.postData()?.includes('"items"') ? "local-post-payload" : "local-post-other") : url.origin===BASE ? "local-other" : "external-other"});
       return route.abort("blockedbyclient");
     });
     const page=await ctx.newPage();
@@ -62,21 +62,26 @@ try{
       }
     });
     try{
-      stage(scenario+"-quote");
+      stage(scenario+"-navigate");
       const res=await page.goto(BASE+"/checkout",{waitUntil:"domcontentloaded",timeout:30000});
       assert.equal(res.status(),200);
+      stage(scenario+"-initial-quote");
       const total=page.getByText("Total de referência",{exact:true}).locator("..");
       await expect(total).toContainText(/60,00/,{timeout:30000});
+      stage(scenario+"-fields");
       await page.getByRole("textbox",{name:"Nome completo",exact:true}).fill("Fixture QA");
       await page.getByRole("textbox",{name:"E-mail",exact:true}).fill("qa@example.invalid");
       await page.getByRole("textbox",{name:"Telefone com DDD",exact:true}).fill("41000000000");
       await page.getByRole("textbox",{name:"Bairro",exact:true}).fill("Bairro QA");
       await page.getByRole("textbox",{name:"Rua / avenida",exact:true}).fill("Rua QA");
       await page.getByRole("textbox",{name:"Número",exact:true}).fill("1");
+      stage(scenario+"-city");
       await page.getByRole("combobox",{name:/Cidade e UF/}).fill("Curiti");
       await page.getByRole("option",{name:"Curitiba/PR",exact:true}).click({timeout:20000});
+      stage(scenario+"-freight");
       await page.getByRole("textbox",{name:"CEP",exact:true}).fill("80000000");
       await page.getByRole("radio",{name:/Frete a combinar/}).click({timeout:20000});
+      stage(scenario+"-ready");
       await page.getByRole("checkbox").check();
       const submit=page.getByRole("button",{name:"Registrar solicitação",exact:true});
       await expect(submit).toBeEnabled({timeout:20000});
@@ -128,6 +133,15 @@ try{
       assert.deepEqual(unexpected,[]);
       assert.deepEqual(errors,[]);
       assertions.push(scenario+"-actual-start-transport-and-explicit-retry");
+    }catch(e){
+      // Fixed markers only; never include browser messages, request bodies, URLs or data.
+      for(const item of unexpected)console.log("PAPELEMI_F31_DIAG="+item.kind);
+      for(const error of errors)console.log("PAPELEMI_F31_DIAG="+error);
+      for(const row of records().slice(from))if(row.kind==="rejected")console.log("PAPELEMI_F31_DIAG=stub-"+row.reason);else if(row.kind==="nonlocal-fetch-rejected")console.log("PAPELEMI_F31_DIAG=nonlocal-fetch-rejected");
+      console.log("PAPELEMI_F31_DIAG="+(quotes.length?"quote-post-present":"quote-post-absent"));
+      console.log("PAPELEMI_F31_DIAG="+(submits.length?"order-post-present":"order-post-absent"));
+      console.log("PAPELEMI_F31_DIAG="+(records().slice(from).some(r=>r.kind==="ibge-fixture")?"ibge-present":"ibge-absent"));
+      throw e;
     }finally{await ctx.close();}
   }
   stage("browser-privacy");
