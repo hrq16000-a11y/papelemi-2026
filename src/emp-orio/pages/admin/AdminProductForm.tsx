@@ -25,18 +25,17 @@ import {
 } from '@/emp-orio/components/ui/select';
 import { useToast } from '@/emp-orio/hooks/use-toast';
 import {
-  useDbProductByIdOrSlug,
-  useDbCategories,
-  useDbOccasions,
+
   useSaveProductFull,
   type SaveProductError,
 } from '@/emp-orio/hooks/useProducts';
 
 
-import { useTags } from '@/emp-orio/hooks/useTags';
+import { useAdminDbProductByIdOrSlug, useAdminDbCategories, useAdminDbOccasions } from '@/emp-orio/hooks/useAdminStoreData';
+import { useAdminTags } from '@/emp-orio/hooks/useTags';
 import { useSlugAvailability } from '@/emp-orio/hooks/useSlugAvailability';
 import { generateSafeSlug, assessSlugQuality } from '@/emp-orio/lib/slugHardening';
-import { useSegments } from '@/emp-orio/hooks/useSegments';
+import { useAdminSegments } from '@/emp-orio/hooks/useSegments';
 import { supabase } from '@/emp-orio/integrations/supabase/client';
 
 import { evaluateProductSeo } from '@/emp-orio/lib/productSeo';
@@ -76,15 +75,15 @@ const AdminProductForm = () => {
   const { id: routeParam } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { data: existingProduct, isLoading: loadingProduct, isError: productLoadError } = useDbProductByIdOrSlug(routeParam);
+  const { data: existingProduct, isLoading: loadingProduct, isError: productLoadError } = useAdminDbProductByIdOrSlug(routeParam);
   // ID interno (UUID) usado em mutations — vem do produto resolvido.
   const id = existingProduct?.id;
   const isEditing = !!routeParam;
 
-  const { data: categories } = useDbCategories();
-  const { data: occasions } = useDbOccasions();
-  const { data: tags } = useTags();
-  const { data: segments } = useSegments();
+  const { data: categories } = useAdminDbCategories();
+  const { data: occasions } = useAdminDbOccasions();
+  const { data: tags } = useAdminTags();
+  const { data: segments } = useAdminSegments();
   const saveProduct = useSaveProductFull();
   const [afterSalesRule, setAfterSalesRule] = useState<AfterSalesRule>(defaultAfterSalesRule);
   const [useCustomAfterSales, setUseCustomAfterSales] = useState(false);

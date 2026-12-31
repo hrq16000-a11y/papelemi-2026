@@ -3,6 +3,8 @@ import { supabase } from '@/emp-orio/integrations/supabase/client';
 import { resolveProductSlug, recordProductSlugHit, type ResolvedVia, type ResolvedSlug } from '@/emp-orio/lib/productResolver';
 import { logSlugEvent } from '@/emp-orio/lib/slugObservability';
 import { useCatalogVersion } from '@/emp-orio/hooks/useSearchCacheVersion';
+import { useAdminStore } from '@/emp-orio/contexts/AdminStoreContext';
+import { adminStoreKeys } from '@/emp-orio/lib/adminStoreQueryKeys';
 
 export interface DbProductSlugMeta {
   matchedSlug: string;
@@ -56,6 +58,7 @@ export interface DbSegment {
   id: string;
   name: string;
   slug: string;
+  external_ref?: string | null;
 }
 
 export interface DbCategory {
@@ -69,6 +72,7 @@ export interface DbCategory {
   is_indexed?: boolean | null;
   is_draft?: boolean | null;
   description?: string | null;
+  external_ref?: string | null;
 }
 
 export interface DbOccasion {
@@ -83,6 +87,7 @@ export interface DbOccasion {
   is_indexed?: boolean | null;
   is_draft?: boolean | null;
   created_at: string;
+  external_ref?: string | null;
 }
 
 export interface DbTag {
@@ -90,6 +95,63 @@ export interface DbTag {
   name: string;
   slug: string;
   created_at: string | null;
+  external_ref?: string | null;
+}
+
+export type SaveProductErrorKind =
+  | "stale_version"
+  | "slug_taken"
+  | "fk_missing"
+  | "forbidden"
+  | "invalid";
+
+export interface SaveProductError extends Error {
+  kind: SaveProductErrorKind;
+  code?: string;
+}
+
+export interface SaveProductFullPayload {
+  id?: string | null;
+  expected_updated_at?: string | null;
+  store_id?: string;
+  product: Record<string, unknown>;
+  occasion_ids: string[];
+  tag_ids: string[];
+  segment_ids: string[];
+}
+
+export interface SaveProductFullResult {
+  id: string;
+  slug: string;
+  updated_at: string;
+  row?: DbProduct;
+}
+
+function classifySaveError(error: unknown): SaveProductError {
+  const source = error && typeof error === "object"
+    ? error as { message?: unknown; code?: unknown; hint?: unknown }
+    : {};
+  const message = typeof source.message === "string"
+    ? source.message
+    : String(error ?? "Erro ao salvar produto.");
+  const code = typeof source.code === "string" ? source.code : undefined;
+  const hint = typeof source.hint === "string" ? source.hint : "";
+  let kind: SaveProductErrorKind = "invalid";
+
+  if (code === "40001" || message.includes("stale_version") || hint.includes("stale_version")) {
+    kind = "stale_version";
+  } else if (code === "23505") {
+    kind = "slug_taken";
+  } else if (code === "23503") {
+    kind = "fk_missing";
+  } else if (code === "42501") {
+    kind = "forbidden";
+  }
+
+  const classified = new Error(message) as SaveProductError;
+  classified.kind = kind;
+  if (code) classified.code = code;
+  return classified;
 }
 
 // Fetch all products with relations (optimized single query with nested selects)
@@ -336,271 +398,169 @@ export function useDbOccasions(opts?: { publicOnly?: boolean }) {
 // para campos sob o lock — bypassa o expected_updated_at.
 export function useUpdateProduct() {
   const queryClient = useQueryClient();
-
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation({
     mutationFn: async ({ id, __slugMeta: _slugMeta, ...product }: Partial<DbProduct> & { id: string }) => {
-      const { data, error } = await supabase
-        .from('products')
-        .update(product as never)
-        .eq('id', id)
-        .select()
-        .single();
-
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await (supabase as any).from("products").update(product)
+        .eq("store_id", storeId).eq("id", id).select().single();
       if (error) throw error;
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['products'] });
-      void import('@/emp-orio/lib/taxonomyAutomation').then((m) => m.markPublicTaxonomyDirty('products'));
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.store(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      void import("@/emp-orio/lib/taxonomyAutomation").then((m) => m.markPublicTaxonomyDirty("products"));
     },
-
   });
 }
-
-// =============================================================================
-// useSaveProductFull — operação ATÔMICA (RPC save_product_full)
-// Substitui a cadeia: update products + delete/insert pivôs + update redundante.
-// Lock otimista via expected_updated_at. Rollback total em qualquer erro.
-// =============================================================================
-
-export interface SaveProductFullPayload {
-  id: string | null;
-  expected_updated_at: string | null;
-  product: Record<string, unknown>;
-  occasion_ids: string[];
-  tag_ids: string[];
-  segment_ids: string[];
-}
-
-export interface SaveProductFullResult {
-  id: string;
-  slug: string;
-  updated_at: string;
-  row: Record<string, unknown>;
-}
-
-/** Categoria de erro mapeada para UX do AdminProductForm. */
-export type SaveProductErrorKind =
-  | 'stale_version'    // 40001 — outro admin editou
-  | 'slug_taken'       // 23505 — slug duplicado
-  | 'fk_missing'       // 23503 — categoria/tag removida
-  | 'forbidden'        // 42501 — sem permissão
-  | 'invalid'          // 23514 — slug reservado, validação
-  | 'unknown';
-
-export interface SaveProductError extends Error {
-  kind: SaveProductErrorKind;
-  code?: string;
-  hint?: string;
-}
-
-function classifySaveError(raw: unknown): SaveProductError {
-  const e = raw as { code?: string; hint?: string; message?: string; details?: string } | null;
-  const code = e?.code;
-  const hint = e?.hint;
-  const msg = e?.message || 'Erro ao salvar produto';
-  let kind: SaveProductErrorKind = 'unknown';
-  if (code === '40001' || hint === 'stale_version') kind = 'stale_version';
-  else if (code === '23505') kind = 'slug_taken';
-  else if (code === '23503') kind = 'fk_missing';
-  else if (code === '42501') kind = 'forbidden';
-  else if (code === '23514') kind = 'invalid';
-  else if (code === '23502') {
-    // NOT NULL violation — tipicamente categoria obrigatória ausente.
-    kind = 'invalid';
-    const err = new Error('Categoria obrigatória ausente.') as SaveProductError;
-    err.kind = kind;
-    err.code = code;
-    err.hint = hint;
-    return err;
-  }
-  const err = new Error(msg) as SaveProductError;
-  err.kind = kind;
-  err.code = code;
-  err.hint = hint;
-  return err;
-}
-
 export function useSaveProductFull() {
   const qc = useQueryClient();
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation<SaveProductFullResult, SaveProductError, SaveProductFullPayload>({
     mutationFn: async (payload) => {
-      const { data, error } = await supabase.rpc('save_product_full' as any, {
-        _payload: payload as any,
+      if (!storeId || status !== "ready") {
+        const err = new Error("Loja ativa indisponível.") as SaveProductError;
+        err.kind = "forbidden";
+        err.code = "42501";
+        throw err;
+      }
+      const { data, error } = await supabase.rpc("save_product_full" as any, {
+        _payload: { ...payload, store_id: storeId } as any,
       });
       if (error) throw classifySaveError(error);
       return data as unknown as SaveProductFullResult;
     },
     onSuccess: (data) => {
-      // Invalidação completa — lista, by-id-or-slug, PDP pública e pivôs.
-      qc.invalidateQueries({ queryKey: ['products'] });
-      qc.invalidateQueries({ queryKey: ['product-by-id-or-slug'] });
-      qc.invalidateQueries({ queryKey: ['product', data.slug] });
-      qc.invalidateQueries({ queryKey: ['product_tags', data.id] });
-      void import('@/emp-orio/lib/taxonomyAutomation').then((m) => m.markPublicTaxonomyDirty('products'));
+      if (storeId) void qc.invalidateQueries({ queryKey: adminStoreKeys.store(storeId) });
+      void qc.invalidateQueries({ queryKey: ["products"] });
+      void qc.invalidateQueries({ queryKey: ["product-by-id-or-slug"] });
+      void qc.invalidateQueries({ queryKey: ["product", data.slug] });
+      void qc.invalidateQueries({ queryKey: ["product_tags", data.id] });
+      void import("@/emp-orio/lib/taxonomyAutomation").then((m) => m.markPublicTaxonomyDirty("products"));
     },
-
   });
 }
-
-
-
-// Delete product
 export function useDeleteProduct() {
   const queryClient = useQueryClient();
-
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('products')
-        .delete()
-        .eq('id', id);
-
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
+      const { error } = await (supabase as any).from("products").delete().eq("store_id", storeId).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['products'] });
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.store(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
     },
   });
 }
-
-// Category mutations
 export function useCreateCategory() {
   const queryClient = useQueryClient();
-
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation({
-    mutationFn: async (category: { name: string; slug: string }) => {
-      const { data, error } = await supabase
-        .from('categories')
-        .insert({ external_ref: '', ...category })
-        .select()
-        .single();
-
+    mutationFn: async (category: Partial<DbCategory> & { name: string; slug: string }) => {
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await (supabase as any).from("categories").insert({
+        ...category, store_id: storeId,
+        external_ref: category.external_ref || (storeId + ":category:" + category.slug),
+      }).select().single();
       if (error) throw error;
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.categories(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ["categories"] });
     },
   });
 }
-
 export function useDeleteCategory() {
   const queryClient = useQueryClient();
-
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('categories')
-        .delete()
-        .eq('id', id);
-
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
+      const { error } = await (supabase as any).from("categories").delete().eq("store_id", storeId).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.categories(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ["categories"] });
     },
   });
 }
-
-// Occasion mutations
 export function useCreateOccasion() {
   const queryClient = useQueryClient();
-
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation({
-    mutationFn: async (occasion: { name: string; slug: string }) => {
-      const { data, error } = await supabase
-        .from('occasions')
-        .insert({ external_ref: '', ...occasion })
-        .select()
-        .single();
-
+    mutationFn: async (occasion: Partial<DbOccasion> & { name: string; slug: string }) => {
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await (supabase as any).from("occasions").insert({
+        ...occasion, store_id: storeId,
+        external_ref: occasion.external_ref || (storeId + ":occasion:" + occasion.slug),
+      }).select().single();
       if (error) throw error;
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['occasions'] });
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.occasions(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ["occasions"] });
     },
   });
 }
-
 export function useDeleteOccasion() {
   const queryClient = useQueryClient();
-
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from('occasions')
-        .delete()
-        .eq('id', id);
-
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
+      const { error } = await (supabase as any).from("occasions").delete().eq("store_id", storeId).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['occasions'] });
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.occasions(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ["occasions"] });
     },
   });
 }
-
-// Update category
 export function useUpdateCategory() {
   const queryClient = useQueryClient();
-
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation({
-    mutationFn: async ({ id, ...category }: { id: string; name?: string; slug?: string; icon?: string | null; image_url?: string | null; position?: number | null }) => {
-      const { data, error } = await supabase
-        .from('categories')
-        .update(category)
-        .eq('id', id)
-        .select()
-        .single();
-
+    mutationFn: async ({ id, ...category }: Partial<DbCategory> & { id: string }) => {
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await (supabase as any).from("categories").update(category)
+        .eq("store_id", storeId).eq("id", id).select().single();
       if (error) throw error;
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['categories'] });
-      queryClient.invalidateQueries({ queryKey: ['taxonomy', 'categories'] });
-      queryClient.invalidateQueries({ queryKey: ['taxonomy-navigation'] });
-      // Sinaliza pipeline SEO (sitemap_dirty + auto-resubmit).
-      void import('@/emp-orio/lib/taxonomyAutomation').then((m) => m.markPublicTaxonomyDirty('categories'));
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.categories(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ["categories"] });
+      void queryClient.invalidateQueries({ queryKey: ["taxonomy", "categories"] });
+      void queryClient.invalidateQueries({ queryKey: ["taxonomy-navigation"] });
+      void import("@/emp-orio/lib/taxonomyAutomation").then((m) => m.markPublicTaxonomyDirty("categories"));
     },
   });
 }
-
-// Update occasion
 export function useUpdateOccasion() {
   const queryClient = useQueryClient();
-
+  const { currentStoreId: storeId, status } = useAdminStore();
   return useMutation({
-    mutationFn: async ({ id, ...occasion }: {
-      id: string;
-      name?: string;
-      slug?: string;
-      description?: string | null;
-      image_url?: string | null;
-      icon?: string | null;
-      position?: number | null;
-      is_draft?: boolean;
-      is_indexed?: boolean;
-      meta_title?: string | null;
-      meta_description?: string | null;
-    }) => {
-      const { data, error } = await supabase
-        .from('occasions')
-        .update(occasion)
-        .eq('id', id)
-        .select()
-        .single();
-
+    mutationFn: async ({ id, ...occasion }: Partial<DbOccasion> & { id: string }) => {
+      if (!storeId || status !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await (supabase as any).from("occasions").update(occasion)
+        .eq("store_id", storeId).eq("id", id).select().single();
       if (error) throw error;
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['occasions'] });
-      queryClient.invalidateQueries({ queryKey: ['taxonomy', 'occasions'] });
-      queryClient.invalidateQueries({ queryKey: ['taxonomy-navigation'] });
-      void import('@/emp-orio/lib/taxonomyAutomation').then((m) => m.markPublicTaxonomyDirty('occasions'));
+      if (storeId) void queryClient.invalidateQueries({ queryKey: adminStoreKeys.occasions(storeId) });
+      void queryClient.invalidateQueries({ queryKey: ["occasions"] });
+      void queryClient.invalidateQueries({ queryKey: ["taxonomy", "occasions"] });
+      void queryClient.invalidateQueries({ queryKey: ["taxonomy-navigation"] });
+      void import("@/emp-orio/lib/taxonomyAutomation").then((m) => m.markPublicTaxonomyDirty("occasions"));
     },
   });
 }

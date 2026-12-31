@@ -1,7 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Package, Tags, Calendar, TrendingUp, ArrowUpRight, Plus, Sparkles, DollarSign, ShoppingCart, Users, BarChart3 } from 'lucide-react-v462';
 import { Card, CardContent, CardHeader, CardTitle } from '@/emp-orio/components/ui/card';
-import { useDbProducts, useDbCategories, useDbOccasions } from '@/emp-orio/hooks/useProducts';
+import { useAdminDbProducts, useAdminDbCategories, useAdminDbOccasions } from '@/emp-orio/hooks/useAdminStoreData';
+import { useAdminStore } from '@/emp-orio/contexts/AdminStoreContext';
+import { adminStoreKeys } from '@/emp-orio/lib/adminStoreQueryKeys';
+import { AdminResourceState } from '@/emp-orio/components/admin/AdminResourceState';
 import { supabase } from '@/emp-orio/integrations/supabase/client';
 import { Link } from 'react-router-dom';
 import { cn } from '@/emp-orio/lib/utils';
@@ -33,26 +36,22 @@ interface Order {
 const COLORS = ['hsl(12, 76%, 61%)', 'hsl(12, 60%, 70%)', 'hsl(12, 50%, 80%)', 'hsl(12, 40%, 85%)', 'hsl(0, 0%, 80%)'];
 
 const AdminDashboard = () => {
-  const { data: products, isLoading: loadingProducts } = useDbProducts();
-  const { data: categories, isLoading: loadingCategories } = useDbCategories();
-  const { data: occasions, isLoading: loadingOccasions } = useDbOccasions();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loadingOrders, setLoadingOrders] = useState(true);
-
-  useEffect(() => {
-    const fetchOrders = async () => {
-      const { data, error } = await supabase
-        .from('orders')
-        .select('*')
-        .order('created_at', { ascending: false });
-      
-      if (!error && data) {
-        setOrders(data);
-      }
-      setLoadingOrders(false);
-    };
-    fetchOrders();
-  }, []);
+  const { currentStoreId: storeId, status: storeStatus } = useAdminStore();
+  const { data: products, isLoading: loadingProducts, error: productsError } = useAdminDbProducts();
+  const { data: categories, isLoading: loadingCategories, error: categoriesError } = useAdminDbCategories();
+  const { data: occasions, isLoading: loadingOccasions, error: occasionsError } = useAdminDbOccasions();
+  const ordersQ = useQuery({
+    queryKey: storeId ? adminStoreKeys.dashboard(storeId, "all") : [...adminStoreKeys.root, "unselected", "dashboard"],
+    enabled: storeStatus === "ready" && !!storeId,
+    queryFn: async () => {
+      if (!storeId || storeStatus !== "ready") throw new Error("Loja ativa indisponível.");
+      const { data, error } = await (supabase as any).from("orders").select("*").eq("store_id", storeId).order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as Order[];
+    },
+  });
+  const orders = ordersQ.data ?? [];
+  const loadingOrders = ordersQ.isLoading;
 
   // Calculate stats
   const totalRevenue = orders.reduce((sum, order) => sum + Number(order.total), 0);
@@ -138,6 +137,10 @@ const AdminDashboard = () => {
       bgGlow: 'bg-violet-500/20',
     },
   ];
+
+  if (storeStatus === "loading" || storeStatus === "switching" || loadingProducts || loadingCategories || loadingOccasions || loadingOrders) return <AdminResourceState loading>{null}</AdminResourceState>;
+  const dashboardError = ordersQ.error ?? productsError ?? categoriesError ?? occasionsError;
+  if (storeStatus !== "ready" || !storeId || dashboardError) return <AdminResourceState error={dashboardError ?? new Error("Selecione uma loja autorizada.")} onRetry={() => void ordersQ.refetch()}>{null}</AdminResourceState>;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-8">
