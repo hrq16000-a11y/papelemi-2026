@@ -239,6 +239,36 @@ describe("carrinho engine utiliza somente catálogo autorizado", () => {
       if (saved.status !== "ready") throw new Error("unexpected corrupt storage");
       expect(saved.items[0]?.qty).toBe(MAX_CART_LINE_QTY);
       expect(api.success).toHaveBeenCalledTimes(1);
+      // An explicit second add remains a separate line, not a silent increase.
+      fireEvent.click(add);
+      const two = stored();
+      expect(two.status).toBe("ready");
+      if (two.status !== "ready") throw new Error("unexpected corrupt storage");
+      expect(two.items.map((item) => item.qty)).toEqual([MAX_CART_LINE_QTY, MAX_CART_LINE_QTY]);
+      expect(new Set(two.items.map((item) => item.id)).size).toBe(2);
+      expect(api.success).toHaveBeenCalledTimes(2);
+    } finally {
+      if (originalMinimum === undefined) delete product.minQty;
+      else product.minQty = originalMinimum;
+    }
+  });
+  it.each([MAX_CART_LINE_QTY + 1, 1.5, 0, Number.NaN])("fails closed when projected minimum %s cannot be ordered", (invalidMinimum) => {
+    const originalMinimum = product.minQty;
+    try {
+      product.minQty = invalidMinimum;
+      store([line]);
+      const raw = localStorage.getItem(CART_STORAGE_KEY);
+      const view = mount(ready, <ProductPage />);
+      expect(screen.getByRole("alert").textContent).toContain("quantidade mínima deste produto é incompatível");
+      expect(screen.queryByRole("button", { name: /Adicionar ao carrinho/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Aumentar" })).toBeNull();
+      const form = view.container.querySelector("form");
+      if (!form) throw new Error("PDP form ausente");
+      fireEvent.submit(form);
+      expect(api.error).toHaveBeenCalledTimes(1);
+      expect(api.success).not.toHaveBeenCalled();
+      expect(api.navigate).not.toHaveBeenCalled();
+      expect(localStorage.getItem(CART_STORAGE_KEY)).toBe(raw);
     } finally {
       if (originalMinimum === undefined) delete product.minQty;
       else product.minQty = originalMinimum;
