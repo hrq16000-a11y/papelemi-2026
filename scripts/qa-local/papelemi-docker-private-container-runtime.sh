@@ -4,8 +4,11 @@ set -Eeuo pipefail
 set +x
 die(){ printf 'QA_R42B_FAIL %s\n' "$1" >&2;exit 1; }
 pass(){ printf 'QA_R42B_PASS %s\n' "$1"; }
-[[ "$#" == 6 && "$(id -u)" == 0 && "$" == 1 && "$4" =~ ^/home/[A-Za-z0-9._-]+$ && "$5" =~ ^sha256:[a-f0-9]{64}$ && "$6" =~ ^[a-f0-9]{64}$ && -f /proc/$/fd/0 ]] || die invocation
-source_id="$5";archive_hash="$6"
+[[ "$#" == 7 ]] || die invocation-arg-count
+[[ "$(id -u)" == 0 && "$$" == 1 && "$4" =~ ^/home/[A-Za-z0-9._-]+$ ]] || die invocation-root-pid-home
+[[ "$5" =~ ^sha256:[a-f0-9]{64}$ && "$6" =~ ^[a-f0-9]{64}$ ]] || die invocation-digests
+[[ "$7" =~ ^/tmp/pl-r42b\.[A-Za-z0-9]{6}/image\.tar$ ]] || die invocation-archive-path
+source_id="$5";archive_hash="$6";archive_path="$7"
 my_net="$(readlink /proc/self/ns/net)";my_mnt="$(readlink /proc/self/ns/mnt)";my_pid="$(readlink /proc/self/ns/pid)"
 [[ "$my_net" != "$1" && "$my_mnt" != "$2" && "$my_pid" != "$3" ]] || die namespace-identities
 # Every child runs under an empty allowlisted environment. Never print values or read credential files.
@@ -24,8 +27,8 @@ routes;pass loopback-no-uplink
 [[ -f "$archive_path" && ! -L "$archive_path" && ! -L "${archive_path%/*}" && "$(realpath "$archive_path")" == "$archive_path" &&
    "$(stat -c %u "$archive_path")" != 0 && "$(stat -c %u "$archive_path")" == "$(stat -c %u "${archive_path%/*}")" ]] || die archive-source-guard
 exec {archive_fd}<"$archive_path"
-[[ "$archive_fd" -gt 2 && -f "/proc/$/fd/$archive_fd" &&
-   "$(stat -Lc '%d:%i' "/proc/$/fd/$archive_fd")" == "$(stat -Lc '%d:%i' "$archive_path")" ]] || die archive-open-fd
+[[ "$archive_fd" -gt 2 && -f "/proc/$$/fd/$archive_fd" &&
+   "$(stat -Lc '%d:%i' "/proc/$$/fd/$archive_fd")" == "$(stat -Lc '%d:%i' "$archive_path")" ]] || die archive-open-fd
 pass guarded-archive-regular-fd
 [[ "$(readlink -f /var/run)" == /run ]] || die run-alias
 resolv_target="$(realpath /etc/resolv.conf)"
@@ -81,7 +84,7 @@ if [[ "$resolv_target" == /run/* ]];then
 else mount --bind "$root/resolv.conf" /etc/resolv.conf || die resolver-bind;fi
 [[ "$(head -n1 /etc/resolv.conf)" == 'nameserver 192.0.2.53' ]] || die resolver
 pass private-mounts-no-host-sockets
-# Copy only the regular-file stdin received before mounts, verify integrity, close inherited archive FD.
+# Copy only the guarded regular-file FD opened before mounts, verify integrity, close inherited archive FD.
 cat <&"$archive_fd" >"$root/image.tar"
 exec {archive_fd}<&-
 [[ "$(sha256sum "$root/image.tar" | awk '{print $1}')" == "$archive_hash" ]] || die archive-integrity
