@@ -22,7 +22,7 @@ for cmd in docker dockerd containerd ctr; do
 done
 # Download exclusively the immutable official image before runtime, with empty Docker config.
 # The runner host daemon is used only for the public pull/inspect/save (no containers or tags).
-# The private daemon never sees the host socket; only an immutable tar via regular-file stdin.
+# The private daemon never sees the host socket; only an immutable tar through a verified regular-file descriptor.
 image='docker.io/library/busybox@sha256:aa0fa572d0630601cc88d8f42cd617c4703cef2448bef4a1dbfdcd7c64c39e8a'
 digest="${image##*@}"
 stage="$(mktemp -d /tmp/pl-r42b.XXXXXX)"
@@ -48,8 +48,8 @@ archive_hash="$(sha256sum "$stage/image.tar" | awk '{print $1}')"
 [[ "$archive_hash" =~ ^[a-f0-9]{64}$ ]] || die archive-hash
 printf 'QA_R42B_PASS official-manifest-linux-amd64 %s\n' "$digest"
 printf 'QA_R42B_PASS archive-sha256 %s\n' "$archive_hash"
-# Runtime receives only argv identifiers and a read-only regular file stdin; no token or socket.
+# Runtime receives only argv identifiers and a guarded setup archive path; no token or socket.
 parent_net="$(readlink /proc/self/ns/net)";parent_mnt="$(readlink /proc/self/ns/mnt)";parent_pid="$(readlink /proc/self/ns/pid)"
 sudo -n env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
   unshare --net --mount --propagation private --pid --fork --mount-proc \
-  bash "$runtime" "$parent_net" "$parent_mnt" "$parent_pid" "$home" "$config_id" "$archive_hash" <"$stage/image.tar" || die isolated-payload
+  bash "$runtime" "$parent_net" "$parent_mnt" "$parent_pid" "$home" "$config_id" "$archive_hash" "$stage/image.tar" </dev/null || die isolated-payload

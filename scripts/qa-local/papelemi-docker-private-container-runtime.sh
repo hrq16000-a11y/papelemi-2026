@@ -19,6 +19,14 @@ routes(){
   if ip -6 route get 2001:db8::53 >/dev/null 2>&1;then die ipv6-route;fi
 }
 routes;pass loopback-no-uplink
+# sudo may relay stdin through a PTY. Open only the exact verified setup regular file
+# after namespace and environment checks, but before the private /tmp mount masks its pathname.
+[[ -f "$archive_path" && ! -L "$archive_path" && ! -L "${archive_path%/*}" && "$(realpath "$archive_path")" == "$archive_path" &&
+   "$(stat -c %u "$archive_path")" != 0 && "$(stat -c %u "$archive_path")" == "$(stat -c %u "${archive_path%/*}")" ]] || die archive-source-guard
+exec {archive_fd}<"$archive_path"
+[[ "$archive_fd" -gt 2 && -f "/proc/$/fd/$archive_fd" &&
+   "$(stat -Lc '%d:%i' "/proc/$/fd/$archive_fd")" == "$(stat -Lc '%d:%i' "$archive_path")" ]] || die archive-open-fd
+pass guarded-archive-regular-fd
 [[ "$(readlink -f /var/run)" == /run ]] || die run-alias
 resolv_target="$(realpath /etc/resolv.conf)"
 [[ "$resolv_target" == /etc/resolv.conf || "$resolv_target" == /run/* ]] || die resolver-target
@@ -74,8 +82,8 @@ else mount --bind "$root/resolv.conf" /etc/resolv.conf || die resolver-bind;fi
 [[ "$(head -n1 /etc/resolv.conf)" == 'nameserver 192.0.2.53' ]] || die resolver
 pass private-mounts-no-host-sockets
 # Copy only the regular-file stdin received before mounts, verify integrity, close inherited archive FD.
-cat <&0 >"$root/image.tar"
-exec </dev/null
+cat <&"$archive_fd" >"$root/image.tar"
+exec {archive_fd}<&-
 [[ "$(sha256sum "$root/image.tar" | awk '{print $1}')" == "$archive_hash" ]] || die archive-integrity
 pass archive-hash-matches
 # Fix source Docker generation to the observed runner image. No binary installs or image downloads.
