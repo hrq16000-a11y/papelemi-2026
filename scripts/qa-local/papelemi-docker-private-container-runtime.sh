@@ -118,6 +118,38 @@ classify(){
   fi
   printf 'QA_R42B_DIAG %s %s\n' "$tag" "$reason"
 }
+# One last structural diagnostic before HOLD. Labels only; do not print raw Docker/OCI logs.
+classify_payload(){
+  local name="$1" item="$2" file label found pattern
+  D container inspect -f '{{.State.Error}}' "$name" >"$root/payload-state.log" 2>/dev/null || true
+  for file in "$item" "$root/payload-state.log" "$root/dd.log" "$root/cd.log";do
+    [[ -s "$file" ]] || continue
+    case "$file" in "$item") label=payload-cli;; "$root/payload-state.log") label=payload-state;; "$root/dd.log") label=dockerd-log;; *) label=containerd-log;; esac
+    found=0
+    while IFS='|' read -r category pattern;do
+      if grep -Eqi "$pattern" "$file";then printf 'QA_R42B_DIAG payload-%s %s\n' "$label" "$category";found=1;fi
+    done <<'PATTERNS'
+cgroup|(cgroup|cgroupfs|cgroups).*(failed|error|permission|denied|not found|no such|read-only|mountpoint|unable|cannot)
+systemd|(systemd|dbus|D-Bus).*(failed|error|denied|unavailable|no such|not running|connection refused)
+shim|(shim task|shim process|containerd-shim|shim start|failed to start shim)
+oci-runtime|(OCI runtime create failed|runc create failed|unable to start container process|runtime create failed)
+namespace|(setns|unshare|failed to create.*namespace|clone.*(failed|denied|not permitted))
+mount-propagation|(mount propagation|not a shared mount|not a slave mount|failed to.*mount|pivot_root|chroot|mount.*(permission|denied|invalid argument|read-only))
+tmpfs|(tmpfs|invalid mount config|invalid mount mode).*(failed|error|invalid|denied|not permitted|unsupported)
+security-profile|(AppArmor|apparmor_parser|seccomp|security profile|SELinux).*(failed|error|denied|not permitted|not supported|unable)
+runtime-binary|(runc|containerd-shim).*(not found|no such file|executable file not found|no executable)
+image-rootfs|(exec format error|stat /bin/sh|executable file not found|rootfs|root filesystem|no such image|failed to mount snapshot)
+network-sandbox|(network sandbox|endpoint|iptables|nftables|veth|failed to create.*bridge).*(failed|error|denied|not permitted|invalid|unable)
+socket-address|(address already in use|address too long|socket.*(no such|not found|connection refused)|failed to dial)
+invalid-cli|(unknown flag|invalid argument|unknown option|invalid value|invalid mode)
+permission|(permission denied|operation not permitted|access denied|read-only file system)
+PATTERNS
+    [[ "$found" == 1 ]] || printf 'QA_R42B_DIAG payload-%s no-known-category\n' "$label"
+  done
+  local driver
+  driver="$(D info --format '{{.CgroupDriver}}/{{.CgroupVersion}}' 2>/dev/null || true)"
+  case "$driver" in cgroupfs/1|cgroupfs/2|systemd/1|systemd/2) printf 'QA_R42B_DIAG cgroup-driver %s\n' "$driver";; *) printf 'QA_R42B_DIAG cgroup-driver unknown\n';;esac
+}
 private_pid(){
   local pid="$1" executable="$2"
   [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 && -e "/proc/$pid/exe" ]] || return 1
@@ -218,8 +250,8 @@ payload_routes(){
 payload_routes;pass internal-bridge-no-namespace-uplink
 # Fixed image ID, no pulls, read-only root, nonroot/no caps, no host namespace/mount/port.
 run_args=(--pull never --network proofnet --dns 192.0.2.53 --cap-drop ALL --security-opt no-new-privileges --read-only --user 65534:65534)
-D run -d "${run_args[@]}" --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=65536 --network-alias qa-target --name r42b-target "$source_id" sh -ec 'mkdir -p /tmp/proof; printf "local-proof" > /tmp/proof/index.html; httpd -f -p 8080 -h /tmp/proof' >"$root/target.log" 2>&1 || { classify "$root/target.log" target-start;die target-start; }
-D run -d "${run_args[@]}" --name r42b-probe "$source_id" sleep 300 >"$root/probe.log" 2>&1 || { classify "$root/probe.log" probe-start;die probe-start; }
+D run -d "${run_args[@]}" --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=65536 --network-alias qa-target --name r42b-target "$source_id" sh -ec 'mkdir -p /tmp/proof; printf "local-proof" > /tmp/proof/index.html; httpd -f -p 8080 -h /tmp/proof' >"$root/target.log" 2>&1 || { classify "$root/target.log" target-start;classify_payload r42b-target "$root/target.log";die target-start; }
+D run -d "${run_args[@]}" --name r42b-probe "$source_id" sleep 300 >"$root/probe.log" 2>&1 || { classify "$root/probe.log" probe-start;classify_payload r42b-probe "$root/probe.log";die probe-start; }
 for target in r42b-target r42b-probe;do
   D container inspect "$target" >"$root/$target.json"
   jq -e --arg image "$source_id" '
