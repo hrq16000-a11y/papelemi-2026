@@ -52,6 +52,7 @@ type CheckoutQuote = {
 type QuoteRequest = {
   enabled: boolean;
   catalogRevision: number;
+  retryRevision: number;
   data: { items: Array<{ slug: string; qty: number; options: Record<string, string> }>; couponCode: string | undefined; destinationZip?: string; destinationState?: string; shippingOptionId?: string };
 };
 type QuoteState =
@@ -74,6 +75,8 @@ function Checkout() {
   const navigate = useNavigate();
   const quoteItems = useMemo(() => items.map(({ slug, qty, options }) => ({ slug, qty, options })), [items]);
   const [quoteState, setQuoteState] = useState<QuoteState | null>(null);
+  const [quoteRetry, setQuoteRetry] = useState(0);
+  const [reviewRequired, setReviewRequired] = useState(false);
   const [selectedShippingOptionId, setSelectedShippingOptionId] = useState("");
   const [orderStorage, setOrderStorage] = useState<OrderStorageState>({ status: "loading" });
   const submittingRef = useRef(false);
@@ -106,6 +109,7 @@ function Checkout() {
   const quoteRequest = useMemo<QuoteRequest>(() => ({
     enabled: canQuote,
     catalogRevision: quoteCatalogRevision,
+    retryRevision: quoteRetry,
     data: {
       items: quoteItems,
       couponCode: coupon?.code,
@@ -113,7 +117,7 @@ function Checkout() {
       ...(form.state.trim().length === 2 ? { destinationState: form.state.toUpperCase() } : {}),
       ...(selectedShippingOptionId ? { shippingOptionId: selectedShippingOptionId } : {}),
     },
-  }), [canQuote, quoteCatalogRevision, quoteItems, coupon?.code, normalizedCep, form.state, selectedShippingOptionId, validCep]);
+  }), [canQuote, quoteCatalogRevision, quoteItems, coupon?.code, normalizedCep, form.state, selectedShippingOptionId, validCep, quoteRetry]);
   const currentQuoteRequest = useRef(quoteRequest);
   currentQuoteRequest.current = quoteRequest;
   const submissionContext = useMemo(() => ({ form, customerNotes, acceptedPrivacy, municipalityIbgeId }), [form, customerNotes, acceptedPrivacy, municipalityIbgeId]);
@@ -143,7 +147,7 @@ function Checkout() {
           return;
         }
         setQuoteState({ request: quoteRequest, status: "ready", quote: result });
-        if (quoteRequest.data.shippingOptionId && !result.selectedShippingOption) setSelectedShippingOptionId("");
+        if (quoteRequest.data.shippingOptionId && (!result.selectedShippingOption || result.shippingSelectionChanged || result.selectedShippingOptionId !== quoteRequest.data.shippingOptionId)) setSelectedShippingOptionId("");
       })
       .catch((error: unknown) => {
         if (!active || currentQuoteRequest.current !== quoteRequest) return;
@@ -235,7 +239,10 @@ function Checkout() {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Não foi possível registrar sua encomenda. Confira os dados e tente novamente.";
       if (currentQuoteRequest.current !== attemptRequest || completedRef.current) return;
-      if (message.includes("PRICE_CHANGED")) {
+      if (message === "PRICE_CHANGED" || message === "O orçamento expirou. Atualize o carrinho e tente novamente." || message === "O preço, o cupom ou o frete mudou. Atualize o orçamento antes de pagar.") {
+        // Never keep showing an invalid price while fetching its replacement.
+        setQuoteState({ request: attemptRequest, status: "loading" });
+        setReviewRequired(true);
         try {
           const refreshed = await getOrderQuote({ data: {
             items: quoteItems,
@@ -250,16 +257,19 @@ function Checkout() {
             return;
           }
           setQuoteState({ request: attemptRequest, status: "ready", quote: refreshed });
+          if (!refreshed.selectedShippingOption || refreshed.shippingSelectionChanged || refreshed.selectedShippingOptionId !== selectedShippingOptionId) setSelectedShippingOptionId("");
           toast.error("O preço ou as condições mudaram. Atualizamos o resumo; confira os novos valores antes de enviar novamente.");
         } catch (refreshError) {
           if (currentQuoteRequest.current !== attemptRequest) return;
           setQuoteState({ request: attemptRequest, status: "error", message: refreshError instanceof Error ? refreshError.message : "Não foi possível atualizar o resumo." });
           toast.error("Não foi possível atualizar os valores do carrinho.");
         }
-      } else if (message.includes("SHIPPING_CHANGED")) {
+      } else if (message === "SHIPPING_CHANGED" || message === "A opção de entrega mudou. Atualize a cotação antes de confirmar." || message === "Selecione uma opção de entrega antes de continuar.") {
+        setQuoteState({ request: attemptRequest, status: "loading" });
+        setReviewRequired(true);
         setSelectedShippingOptionId("");
         toast.error("A cotação de frete mudou. Selecione novamente a opção de entrega.");
-      } else if (message.includes("ORDER_REQUEST_CONFLICT")) {
+      } else if (message === "ORDER_REQUEST_CONFLICT" || message === "Este identificador de pedido já foi utilizado com dados diferentes. Atualize o carrinho.") {
         // A prior request may have succeeded before the browser received its response.
         // Preserve the id and require review; never create a fresh duplicate on conflict.
         toast.error("Os dados diferem de uma solicitação anterior. Revise o carrinho e confirme com a PapeLemi antes de enviar novamente.");
@@ -371,8 +381,10 @@ function Checkout() {
         {quoteLoading && <p className="mt-4 text-xs text-muted-foreground" role="status">Conferindo preços, opções e disponibilidade…</p>}
         {quoteError && <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive" role="alert">
           {quoteError}
+          <button type="button" onClick={() => setQuoteRetry((revision) => revision + 1)} className="ml-2 underline">Atualizar valores</button>
           {coupon && <button type="button" onClick={() => { setCoupon(null); setCouponInput(""); }} className="ml-2 underline">Remover cupom</button>}
         </div>}
+        {reviewRequired && quote && <p className="mt-4 rounded-xl border border-primary/30 bg-primary/5 p-3 text-xs text-foreground" role="status">Os valores ou as condições mudaram. Revise este resumo atualizado antes de registrar a solicitação novamente.</p>}
         {quote && <ul className="mt-4 space-y-3 text-sm">{quote.items.map((item, index) => <li key={`${item.slug}-${index}`} className="border-b border-border/60 pb-3 last:border-0">
           <div className="flex justify-between gap-2"><span className="min-w-0">{item.qty}× {item.name}</span><span className="whitespace-nowrap">{brl(item.line_total)}</span></div>
           {Object.entries(item.options).map(([label, value]) => <p key={label} className="mt-1 break-words text-[11px] text-muted-foreground">{label}: {value}</p>)}
