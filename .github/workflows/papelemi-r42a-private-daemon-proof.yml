@@ -1,0 +1,30 @@
+name: PapeLemi R4.2a isolated daemon startup proof
+on:
+  push:
+    branches:
+      - test/papelemi-local-ssr-qa-20261224
+    paths:
+      - scripts/qa-local/papelemi-docker-private-start-proof.sh
+      - scripts/qa-local/papelemi-docker-private-start-runtime.sh
+      - .github/workflows/papelemi-r42a-private-daemon-proof.yml
+permissions:
+  contents: read
+concurrency:
+  group: papelemi-r42a-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  startup-proof:
+    if: github.ref == 'refs/heads/test/papelemi-local-ssr-qa-20261224'
+    name: Private containerd and dockerd startup only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prove private daemon startup (no images, containers, DB)
+        env:
+          PAPELEMI_RUN_PRIVATE_DAEMON_PROOF: '1'
+          PAPELEMI_QA_EXPECT_SHA: ${{ github.sha }}
+        run: bash scripts/qa-local/papelemi-docker-private-start-proof.sh
