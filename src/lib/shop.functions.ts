@@ -307,14 +307,15 @@ export const createOrder = createServerFn({ method: "POST" })
       destinationState: normalizedAddress.state,
     });
     if (!quote.selectedShippingOption) {
-      throw new Error("Selecione uma opção de entrega antes de continuar.");
+      throw new Error("SHIPPING_CHANGED");
     }
     if (quote.shippingSelectionChanged || quote.selectedShippingOption.id !== input.shippingOptionId) {
-      throw new Error("A opção de entrega mudou. Atualize a cotação antes de confirmar.");
+      throw new Error("SHIPPING_CHANGED");
     }
     const quoteToken = await createQuoteToken(quote);
     if (quoteToken !== input.quoteToken) {
-      throw new Error("O orçamento expirou. Atualize o carrinho e tente novamente.");
+      // Keep the recoverable error stable across the server-function transport.
+      throw new Error("PRICE_CHANGED");
     }
 
     const { createHash } = await import("node:crypto");
@@ -410,10 +411,10 @@ export const createOrder = createServerFn({ method: "POST" })
 
     if (createError) {
       if (createError.message.includes("PRICE_CHANGED")) {
-        throw new Error("O preço, o cupom ou o frete mudou. Atualize o orçamento antes de pagar.");
+        throw new Error("PRICE_CHANGED");
       }
       if (createError.message.includes("ORDER_REQUEST_CONFLICT")) {
-        throw new Error("Este identificador de pedido já foi utilizado com dados diferentes. Atualize o carrinho.");
+        throw new Error("ORDER_REQUEST_CONFLICT");
       }
       console.error("PapeLemi engine order creation failed", {
         code: createError.code,

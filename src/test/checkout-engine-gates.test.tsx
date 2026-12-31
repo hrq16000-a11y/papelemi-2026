@@ -44,11 +44,11 @@ const mount = (snapshot: CatalogSnapshot, strategy: "engine" | "legacy" = "engin
 const requestId = "12345678-1234-4234-8234-123456789abc";
 const option = { id: "qa-frete", provider: "QA", service_name: "Entrega QA", price: 10, estimated_delivery_days: "2 dias", estimated: true, requiresConfirmation: false };
 type MockQuoteInput = { data: { items: Array<{ slug: string; qty: number; options: Record<string, string> }>; shippingOptionId?: string } };
-function quoteFor(input: MockQuoteInput, name = "Produto sintético") {
-  const items = input.data.items.map((i) => ({ ...i, name, unit_price: 30, line_total: 30 * i.qty }));
+function quoteFor(input: MockQuoteInput, name = "Produto sintético", price = 30) {
+  const items = input.data.items.map((i) => ({ ...i, name, unit_price: price, line_total: price * i.qty }));
   const subtotal = items.reduce((n, i) => n + i.line_total, 0);
   const chosen = input.data.shippingOptionId === option.id;
-  return { items, couponCode: null, quoteToken: "fixture-quote", subtotal, discount: 0, shipping: chosen ? 10 : 0,
+  return { items, couponCode: null, quoteToken: `fixture-quote-${price}`, subtotal, discount: 0, shipping: chosen ? 10 : 0,
     total: subtotal + (chosen ? 10 : 0), shippingOptions: [option], selectedShippingOption: chosen ? option : null,
     selectedShippingOptionId: chosen ? option.id : null, shippingSelectionChanged: false };
 }
@@ -292,6 +292,77 @@ describe("request identity and confirmed order recovery (synthetic only)", () =>
     const record = JSON.parse(localStorage.getItem(ORDER_REQUEST_KEY)!);
     expect(record.id).toBe(api.order.mock.calls[0]?.[0].data.requestId);
     expect(record.confirmed).toBe(false);
+    expect(api.order).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("F3.1 checkout price-change recovery", () => {
+  const subtotal = () => screen.getByText("Subtotal de referência").parentElement?.textContent ?? "";
+  const currentQuoteInput = () => api.quote.mock.calls.at(-1)![0] as MockQuoteInput;
+
+  it.each([
+    "PRICE_CHANGED",
+    "O orçamento expirou. Atualize o carrinho e tente novamente.",
+    "O preço, o cupom ou o frete mudou. Atualize o orçamento antes de pagar.",
+  ])("invalidates the quote, refreshes the prices and waits for explicit retry (%s)", async (message) => {
+    store([line]); mount(ready);
+    const form = await completeForm();
+    expect(subtotal()).toMatch(/60,00/);
+    const refreshed = deferred<ReturnType<typeof quoteFor>>();
+    api.quote.mockReturnValueOnce(refreshed.promise);
+    api.order.mockRejectedValueOnce(new Error(message));
+    const originalCalls = api.quote.mock.calls.length;
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.quote).toHaveBeenCalledTimes(originalCalls + 1));
+    expect(subtotal()).toContain("A conferir");
+    expect(screen.queryByText(/60,00/)).toBeNull();
+    expect((screen.getByRole("button", { name: /Registrando encomenda/ }) as HTMLButtonElement).disabled).toBe(true);
+    const original = JSON.parse(localStorage.getItem(ORDER_REQUEST_KEY)!);
+    await act(async () => { refreshed.resolve(quoteFor(currentQuoteInput(), "Produto sintético", 35)); });
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(subtotal()).toMatch(/70,00/);
+    expect(screen.getByText(/Revise este resumo atualizado/)).toBeTruthy();
+    expect(api.order).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem(ORDER_REQUEST_KEY)!)).toEqual(original);
+    api.order.mockResolvedValueOnce({ ...fakeOrder, total: 80 });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.order).toHaveBeenCalledTimes(2));
+    expect(api.order.mock.calls[1]?.[0].data.requestId).toBe(original.id);
+    expect(api.order.mock.calls[1]?.[0].data.quoteToken).toBe("fixture-quote-35");
+    expect(await screen.findByRole("heading", { name: "Encomenda recebida com carinho" })).toBeTruthy();
+  });
+
+  it("keeps the checkout blocked after a failed refresh until a fresh quote returns", async () => {
+    store([line]); mount(ready);
+    const form = await completeForm();
+    api.quote.mockRejectedValueOnce(new Error("Catálogo indisponível"));
+    api.order.mockRejectedValueOnce(new Error("PRICE_CHANGED"));
+    fireEvent.submit(form);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(subtotal()).toContain("A conferir");
+    expect(button().disabled).toBe(true);
+    fireEvent.submit(form);
+    expect(api.order).toHaveBeenCalledTimes(1);
+    const original = localStorage.getItem(ORDER_REQUEST_KEY);
+    api.quote.mockImplementationOnce(async (input: MockQuoteInput) => quoteFor(input, "Produto sintético", 35));
+    fireEvent.click(screen.getByRole("button", { name: "Atualizar valores" }));
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(subtotal()).toMatch(/70,00/);
+    expect(localStorage.getItem(ORDER_REQUEST_KEY)).toBe(original);
+    expect(api.order).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires another shipping choice after rejection and does not submit automatically", async () => {
+    store([line]); mount(ready);
+    api.order.mockRejectedValueOnce(new Error("SHIPPING_CHANGED"));
+    fireEvent.submit(await completeForm());
+    await waitFor(() => expect(api.toastError).toHaveBeenCalledWith("A cotação de frete mudou. Selecione novamente a opção de entrega."));
+    const shipping = await screen.findByRole("radio", { name: /Entrega QA/ }) as HTMLInputElement;
+    expect(shipping.checked).toBe(false);
+    expect(button().disabled).toBe(true);
+    expect(api.order).toHaveBeenCalledTimes(1);
+    fireEvent.click(shipping);
+    await waitFor(() => expect(button().disabled).toBe(false));
     expect(api.order).toHaveBeenCalledTimes(1);
   });
 });

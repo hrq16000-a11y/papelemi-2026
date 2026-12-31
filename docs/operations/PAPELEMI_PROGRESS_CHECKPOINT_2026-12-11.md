@@ -231,3 +231,11 @@ Nenhuma execução de CI citada aqui aplicou migrations ao Supabase Production, 
 - Merge e Production: não realizados.
 
 A meta permanece replicar o motor funcional da Empório na PapeLemi, mantendo os dados comerciais separados e preservando a estrutura pública atual até a migração segura. Não encerrar a frente apenas com contagem de arquivos, build ou replay local.
+
+
+## Adendo — F3.1 / recuperação de preço no checkout (31/12/2026)
+
+- **Base funcional:** #34, `3d3da1eaced3e4d89032b3d40fe50af204040329`. #50 continua uma frente separada de QA, sem alteração; F2 #51 e #35 preservadas. A evidência F3 em #50 mostrou duas falhas: alteração de R$30 para R$35 por unidade antes da revalidação ou durante a RPC, deixando o total incorreto de R$60 para duas unidades.
+- **Implementado em branch exclusiva** `feat/papelemi-checkout-requote-f31-20261231`: conservar sinais de rejeição `PRICE_CHANGED`, `SHIPPING_CHANGED`, `ORDER_REQUEST_CONFLICT` na fronteira server function; invalidar cotação antiga durante a nova consulta, apresentar aviso persistente de revisão depois da atualização e bloquear o envio enquanto não existir cotação completa. Frete removido exige seleção explícita; falha de recotação oferece botão para atualizar valores. Não há reenvio automático nem rotação do ID de solicitação; consentimento e dados do carrinho permanecem intactos.
+- **Evidência planejada:** regressões sintéticas dos handlers reais (mock de fronteiras, sem rede) para as duas origens de preço alterado, frete e conflito; testes de componente para preço reconsultado, falha/retry, escolha de frete e preservação do requestId. CI e revisão exatos desta branch ainda necessários. Não equivale a homologação do transporte Start/browser ou PostgREST real.
+- **Pendente:** CI de qualidade; QA Start/Chromium isolado F3.1 com o pacote de evidência da #50. PostgREST integral, autenticação real, replay completo hospedado e migração permanecem bloqueados pelos pré-requisitos anteriores. Rollback candidato: não integrar ou reverter somente este commit na branch candidata após revisão. Sem merge, publicação, banco hospedado, custos ou compras reais.
