@@ -1,11 +1,13 @@
 import { z } from "zod";
 
 export const CART_STORAGE_KEY = "papelemi-cart";
+// Existing checkout and persisted-cart limit (not a stock or availability claim).
+export const MAX_CART_LINE_QTY = 999;
 
 export const cartItemSchema = z.object({
   id: z.string().trim().min(1).max(80),
   slug: z.string().trim().min(1).max(80),
-  qty: z.number().int().min(1).max(999),
+  qty: z.number().int().min(1).max(MAX_CART_LINE_QTY),
   options: z.record(z.string().max(60), z.string().max(500)),
 });
 

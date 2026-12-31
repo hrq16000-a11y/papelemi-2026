@@ -7,6 +7,7 @@ import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
 import { brl, type Category, type Product } from "@/data/catalog";
 import { useCart } from "@/lib/cart";
+import { MAX_CART_LINE_QTY } from "@/lib/cart-storage";
 import { getCatalogCategorySummary, getCatalogProduct } from "@/lib/shop.functions";
 import { catalogUnavailableHeaders, catalogUnavailableMiddleware } from "@/lib/catalog-unavailable";
 import { aiField } from "@/lib/product-personalization";
@@ -88,7 +89,11 @@ function ProductDetail({ p, category }: { p: Product; category: Pick<Category, "
   const [color, setColor] = useState(p.colors[0] ?? "");
   const [size, setSize] = useState(p.sizes[0] ?? "");
   const [finish, setFinish] = useState(p.finishes[0] ?? "");
-  const [qty, setQty] = useState(p.minQty ?? 1);
+  const minimum = p.minQty ?? 1;
+  // Imported/legacy catalog rows are not necessarily validated by the admin form.
+  const minimumValid = Number.isInteger(minimum) && minimum >= 1 && minimum <= MAX_CART_LINE_QTY;
+  const [qty, setQty] = useState(minimumValid ? minimum : 1);
+  const quantityValid = minimumValid && Number.isInteger(qty) && qty >= minimum && qty <= MAX_CART_LINE_QTY;
   const { frase } = Route.useSearch();
   const ai = aiField(p);
   const [opts, setOpts] = useState<Record<string, string>>(() => (ai && frase ? { [ai.key]: frase.slice(0, ai.maxLength) } : {}));
@@ -101,6 +106,11 @@ function ProductDetail({ p, category }: { p: Product; category: Pick<Category, "
   ) : null;
 
   const addToCart = (current: Record<string, string>) => {
+    // Also covers keyboard form submit and the dedication assistant's add action.
+    if (!quantityValid) {
+      toast.error("Não foi possível adicionar o produto. Revise a quantidade ou solicite orientação à PapeLemi.");
+      return;
+    }
     const options: Record<string, string> = { Cor: color, Tamanho: size, Acabamento: finish };
     p.personalization.forEach((o) => { const v = current[o.key]; if (v) options[o.label] = v; });
     if (add({ slug: p.slug, qty, options }) === false) {
@@ -180,15 +190,19 @@ function ProductDetail({ p, category }: { p: Product; category: Pick<Category, "
               )}
             </div>
           )}
+          {minimumValid ? <>
           <div className="flex items-center gap-3">
             <div className="flex items-center rounded-full border border-border">
-              <button type="button" aria-label="Diminuir" onClick={() => setQty(Math.max(p.minQty ?? 1, qty - 1))} className="p-3"><Minus className="size-4" /></button>
+              <button type="button" aria-label="Diminuir" disabled={qty <= minimum} onClick={() => setQty((current) => Math.max(minimum, current - 1))} className="p-3 disabled:cursor-not-allowed disabled:opacity-40"><Minus className="size-4" /></button>
               <span className="w-10 text-center">{qty}</span>
-              <button type="button" aria-label="Aumentar" onClick={() => setQty(qty + 1)} className="p-3"><Plus className="size-4" /></button>
+              <button type="button" aria-label="Aumentar" disabled={qty >= MAX_CART_LINE_QTY} onClick={() => setQty((current) => Math.min(MAX_CART_LINE_QTY, Math.max(minimum, current + 1)))} className="p-3 disabled:cursor-not-allowed disabled:opacity-40"><Plus className="size-4" /></button>
             </div>
-            <button className="flex-1 rounded-full bg-primary py-3.5 text-sm font-medium text-primary-foreground shadow-soft transition-transform hover:-translate-y-0.5">Adicionar ao carrinho · {brl((p.promoPrice ?? p.price) * qty)}</button>
+            <button disabled={!quantityValid} className="flex-1 rounded-full bg-primary py-3.5 text-sm font-medium text-primary-foreground shadow-soft transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40">Adicionar ao carrinho{quantityValid ? ` · ${brl((p.promoPrice ?? p.price) * qty)}` : ""}</button>
           </div>
           {p.minQty && <p className="text-xs text-muted-foreground">Pedido mínimo: {p.minQty} unidades.</p>}
+          {qty >= MAX_CART_LINE_QTY && <p role="status" className="text-xs text-muted-foreground">Limite de {MAX_CART_LINE_QTY} unidades por item no carrinho. A disponibilidade será confirmada na encomenda.</p>}
+          {!quantityValid && <p role="status" className="text-xs text-muted-foreground">Revise a quantidade mínima para continuar.</p>}
+          </> : <p role="alert" className="text-sm text-destructive">A quantidade mínima deste produto é incompatível com o limite de {MAX_CART_LINE_QTY} unidades por item no carrinho. Solicite orientação à PapeLemi antes de encomendar.</p>}
         </form>
       </div>
       <Dialog open={genOpen} onOpenChange={setGenOpen}>
