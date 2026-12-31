@@ -1,44 +1,87 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { publicCanonical, publicSocialMeta } from "@/lib/social-preview";
+import { productJsonLdScript } from "@/lib/product-jsonld";
+import { breadcrumbJsonLdScript } from "@/lib/breadcrumb-jsonld";
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { Clock, Minus, Plus, Sparkles } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
-import { brl, type Product } from "@/data/catalog";
-import { useCatalog } from "@/lib/catalog-store";
+import { brl, type Category, type Product } from "@/data/catalog";
 import { useCart } from "@/lib/cart";
+import { getCatalogCategorySummary, getCatalogProduct } from "@/lib/shop.functions";
+import { catalogUnavailableHeaders, catalogUnavailableMiddleware } from "@/lib/catalog-unavailable";
 import { aiField } from "@/lib/product-personalization";
-import { getCatalogProduct } from "@/lib/shop.functions";
 const PhraseGenerator = lazy(() => import("@/components/store/PhraseGenerator").then((m) => ({ default: m.PhraseGenerator })));
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { ProductGrid } from "@/components/store/ProductCard";
+import { RelatedProducts } from "@/components/store/RelatedProducts";
 
 export const Route = createFileRoute("/produto/$slug")({
   validateSearch: (s: Record<string, unknown>): { frase?: string | undefined } => ({ frase: typeof s["frase"] === "string" ? s["frase"].slice(0, 400) : undefined }),
-  loader: ({ params }) => getCatalogProduct({ data: { slug: params.slug } }),
-  head: ({ loaderData: p }) => ({
-    meta: p ? [
-      { title: `${p.name} — PapeLemi` }, { name: "description", content: p.description },
-      { property: "og:title", content: `${p.name} — PapeLemi` }, { property: "og:description", content: p.description },
-      { property: "og:type", content: "product" }, { property: "og:image", content: p.images[0] ?? "" }, { name: "twitter:image", content: p.images[0] ?? "" },
-    ] : [{ title: "Produto indisponível — PapeLemi" }, { name: "robots", content: "noindex" }],
-    scripts: p ? [{ type: "application/ld+json", children: JSON.stringify({ "@context": "https://schema.org", "@type": "Product", name: p.name, description: p.description, image: p.images, offers: { "@type": "Offer", priceCurrency: "BRL", price: p.promoPrice ?? p.price } }) }] : [],
-  }),
+  loader: async ({ params }) => {
+    if (!/^[a-z0-9-]{1,80}$/.test(params.slug)) throw notFound();
+    let product: Product | null;
+    try {
+      product = await getCatalogProduct({ data: { slug: params.slug } });
+    } catch {
+      return { product: null, category: null, unavailable: true as const };
+    }
+    if (!product?.published) throw notFound();
+    try {
+      const category = await getCatalogCategorySummary({ data: { slug: product.category } });
+      return { product, category, unavailable: false as const };
+    } catch {
+      return { product: null, category: null, unavailable: true as const };
+    }
+  },
+  headers: ({ loaderData }) => loaderData?.unavailable ? catalogUnavailableHeaders() : undefined,
+  server: { middleware: [catalogUnavailableMiddleware] },
+  head: ({ loaderData: data }) => {
+    const p = data?.product;
+    const jsonLd = productJsonLdScript(p);
+    const breadcrumb = p ? breadcrumbJsonLdScript([
+      { name: "Início", path: "/" },
+      { name: "Loja", path: "/loja" },
+      ...(data?.category ? [{ name: data.category.name, path: `/categoria/${encodeURIComponent(data.category.slug)}` }] : []),
+      { name: p.name, path: `/produto/${encodeURIComponent(p.slug)}` },
+    ]) : null;
+    const scripts: Array<{ type: "application/ld+json"; children: string }> = [];
+    if (jsonLd) scripts.push({ type: "application/ld+json", children: jsonLd });
+    if (breadcrumb) scripts.push({ type: "application/ld+json", children: breadcrumb });
+    return {
+      links: p ? [publicCanonical(`/produto/${encodeURIComponent(p.slug)}`)] : [],
+      meta: p ? [
+        { title: `${p.name} — PapeLemi` }, { name: "description", content: p.description },
+        { property: "og:title", content: `${p.name} — PapeLemi` }, { property: "og:description", content: p.description },
+        { property: "og:type", content: "product" }, ...publicSocialMeta(`/produto/${encodeURIComponent(p.slug)}`, `${p.name} — PapeLemi`, p.description, p.images[0]),
+      ] : [{ title: "Produto indisponível — PapeLemi" }, { name: "robots", content: "noindex" }],
+      scripts,
+    };
+  },
   component: ProductPage,
+  notFoundComponent: ProductNotFound,
 });
 
 function ProductPage() {
-  const loaderP = Route.useLoaderData();
-  const p = loaderP;
-  if (!p) return (
+  const { product, category } = Route.useLoaderData();
+  if (!product) return (
+    <div className="mx-auto max-w-xl px-4 py-24 text-center">
+      <h1 className="text-4xl">Produto temporariamente indisponível</h1>
+      <p className="mt-4 text-sm text-muted-foreground">Não foi possível consultar o catálogo agora. Tente novamente em alguns instantes.</p>
+      <Link to="/loja" className="mt-8 inline-block rounded-full bg-primary px-7 py-3 text-sm text-primary-foreground">Voltar à loja</Link>
+    </div>
+  );
+  return <ProductDetail key={product.slug} p={product} category={category} />;
+}
+
+function ProductNotFound() {
+  return (
     <div className="mx-auto max-w-xl px-4 py-24 text-center">
       <h1 className="text-4xl">Produto não encontrado</h1>
       <Link to="/loja" className="mt-8 inline-block rounded-full bg-primary px-7 py-3 text-sm text-primary-foreground">Ver toda a loja</Link>
     </div>
   );
-  return <ProductDetail p={p} />;
 }
 
-function ProductDetail({ p }: { p: Product }) {
-  const { getCategory, publishedProducts } = useCatalog();
+function ProductDetail({ p, category }: { p: Product; category: Pick<Category, "slug" | "name"> | null }) {
   const { add } = useCart();
   const navigate = useNavigate();
   const [image, setImage] = useState(0);
@@ -60,15 +103,29 @@ function ProductDetail({ p }: { p: Product }) {
   const addToCart = (current: Record<string, string>) => {
     const options: Record<string, string> = { Cor: color, Tamanho: size, Acabamento: finish };
     p.personalization.forEach((o) => { const v = current[o.key]; if (v) options[o.label] = v; });
-    add({ slug: p.slug, qty, options });
+    if (add({ slug: p.slug, qty, options }) === false) {
+      toast.error("Não foi possível atualizar o carrinho. Tente novamente.");
+      return;
+    }
     toast.success("Adicionado ao carrinho", { action: { label: "Ver carrinho", onClick: () => navigate({ to: "/carrinho" }) } });
   };
   const submit = (e: React.FormEvent) => { e.preventDefault(); addToCart(opts); };
 
-  const cat = getCategory(p.category);
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 md:px-8 md:py-12">
-      <nav className="mb-6 text-xs text-muted-foreground"><Link to="/loja" className="hover:text-primary">Loja</Link> / {cat && <Link to="/categoria/$slug" params={{ slug: cat.slug }} className="hover:text-primary">{cat.name}</Link>}</nav>
+      <nav aria-label="Breadcrumb" className="mb-6 text-xs text-muted-foreground">
+        <ol className="flex flex-wrap items-center gap-2">
+          <li><Link to="/" className="hover:text-primary">Início</Link></li>
+          <li aria-hidden="true">/</li>
+          <li><Link to="/loja" className="hover:text-primary">Loja</Link></li>
+          {category && <>
+            <li aria-hidden="true">/</li>
+            <li><Link to="/categoria/$slug" params={{ slug: category.slug }} className="hover:text-primary">{category.name}</Link></li>
+          </>}
+          <li aria-hidden="true">/</li>
+          <li aria-current="page" className="text-foreground">{p.name}</li>
+        </ol>
+      </nav>
       <div className="grid gap-10 md:grid-cols-2 md:gap-14">
         <div className="md:sticky md:top-36 md:self-start">
           <img src={p.images[image]} alt={p.name} className="aspect-[4/5] w-full rounded-[2rem] object-cover" />
@@ -127,7 +184,7 @@ function ProductDetail({ p }: { p: Product }) {
             <div className="flex items-center rounded-full border border-border">
               <button type="button" aria-label="Diminuir" onClick={() => setQty(Math.max(p.minQty ?? 1, qty - 1))} className="p-3"><Minus className="size-4" /></button>
               <span className="w-10 text-center">{qty}</span>
-              <button type="button" aria-label="Aumentar" onClick={() => setQty(Math.min(999, qty + 1))} className="p-3"><Plus className="size-4" /></button>
+              <button type="button" aria-label="Aumentar" onClick={() => setQty(qty + 1)} className="p-3"><Plus className="size-4" /></button>
             </div>
             <button className="flex-1 rounded-full bg-primary py-3.5 text-sm font-medium text-primary-foreground shadow-soft transition-transform hover:-translate-y-0.5">Adicionar ao carrinho · {brl((p.promoPrice ?? p.price) * qty)}</button>
           </div>
@@ -146,7 +203,7 @@ function ProductDetail({ p }: { p: Product }) {
           }} /></Suspense>}
         </DialogContent>
       </Dialog>
-      <section className="mt-24"><h2 className="mb-8 text-4xl">Você também pode gostar</h2><ProductGrid items={publishedProducts.filter((x) => x.category === p.category && x.slug !== p.slug).concat(publishedProducts.filter((x) => x.bestSeller && x.slug !== p.slug)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 4)} /></section>
+      <RelatedProducts p={p} />
     </div>
   );
 }

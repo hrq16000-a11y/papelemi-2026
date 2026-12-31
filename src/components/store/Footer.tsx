@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Instagram } from "lucide-react";
 import { useCatalog } from "@/lib/catalog-store";
+import { CatalogNavigationState } from "@/components/store/CatalogNavigationState";
 
 export function Footer() {
-  const { categories } = useCatalog();
+  const catalog = useCatalog();
+  const { categories } = catalog;
   return (
     <footer className="mt-0 bg-foreground text-background">
       <div className="mx-auto grid max-w-7xl gap-9 px-5 py-12 md:grid-cols-[1.35fr_0.8fr_1fr_1.3fr] md:px-8 md:py-14">
@@ -19,6 +21,7 @@ export function Footer() {
           <ul className="mt-4 space-y-3 text-xs text-background/85">
             <li><Link to="/loja" className="hover:text-white">Todos os produtos</Link></li>
             {categories.map((c) => <li key={c.slug}><Link to="/categoria/$slug" params={{ slug: c.slug }} className="hover:text-white">{c.name}</Link></li>)}
+            {catalog.strategy === "engine" && (catalog.status !== "ready" || !categories.length) && <li><CatalogNavigationState catalog={catalog} /></li>}
           </ul>
         </div>
         <div>
