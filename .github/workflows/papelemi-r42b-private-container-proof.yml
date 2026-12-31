@@ -1,0 +1,30 @@
+name: PapeLemi R4.2b isolated payload network proof
+on:
+  push:
+    branches:
+      - test/papelemi-local-ssr-qa-20261224
+    paths:
+      - scripts/qa-local/papelemi-docker-private-container-proof.sh
+      - scripts/qa-local/papelemi-docker-private-container-runtime.sh
+      - .github/workflows/papelemi-r42b-private-container-proof.yml
+permissions:
+  contents: read
+concurrency:
+  group: papelemi-r42b-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  payload-proof:
+    if: github.ref == 'refs/heads/test/papelemi-local-ssr-qa-20261224'
+    name: Private BusyBox payload DNS and HTTP isolation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prove private payload isolation (official BusyBox, no app or DB)
+        env:
+          PAPELEMI_RUN_PRIVATE_CONTAINER_PROOF: '1'
+          PAPELEMI_QA_EXPECT_SHA: ${{ github.sha }}
+        run: bash scripts/qa-local/papelemi-docker-private-container-proof.sh
