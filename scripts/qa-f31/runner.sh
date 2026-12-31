@@ -28,7 +28,19 @@ cd "$repo"
 env -i PATH="$qa_path" HOME="$root/home" CI=true bun install --frozen-lockfile --ignore-scripts >"$root/deps.log" 2>&1 || die "locked dependency install failed"
 env -i PATH="$qa_path" HOME="$root/home" node -e 'if(JSON.parse(require("node:fs").readFileSync("node_modules/@playwright/test/package.json","utf8")).version!=="1.59.0")process.exit(1)' || die "Playwright version drift"
 [[ -f node_modules/@playwright/test/cli.js ]] || die "pinned Playwright CLI absent"
-env -i PATH="$qa_path" HOME="$root/home" CI=true PLAYWRIGHT_BROWSERS_PATH="$root/pw" node node_modules/@playwright/test/cli.js install --with-deps chromium >"$root/browser-install.log" 2>&1 || die "Chromium setup failed"
+# Setup is not part of the QA proof; classify only fixed reasons and never print raw installer logs.
+classify_setup() {
+  local log="$1" reason="unknown"
+  if grep -Eqi 'unsupported|not supported|unsupported platform' "$log"; then reason="unsupported-platform"
+  elif grep -Eqi 'E: Unable to locate package|has no installation candidate|unmet dependencies' "$log"; then reason="apt-package"
+  elif grep -Eqi 'Could not resolve|ENOTFOUND|EAI_AGAIN|Temporary failure resolving' "$log"; then reason="setup-dns"
+  elif grep -Eqi 'ECONNRESET|ETIMEDOUT|status code (403|404|429|5[0-9][0-9])|Download failed' "$log"; then reason="setup-download"
+  elif grep -Eqi 'permission denied|operation not permitted|sudo:' "$log"; then reason="setup-permission"
+  fi
+  printf 'PAPELEMI_F31_SETUP_REASON=%s\n' "$reason" >&2
+}
+env -i PATH="$qa_path" HOME="$root/home" CI=true PLAYWRIGHT_BROWSERS_PATH="$root/pw" node node_modules/@playwright/test/cli.js install-deps chromium >"$root/browser-deps.log" 2>&1 || { classify_setup "$root/browser-deps.log"; die "Chromium dependency setup failed"; }
+env -i PATH="$qa_path" HOME="$root/home" CI=true PLAYWRIGHT_BROWSERS_PATH="$root/pw" node node_modules/@playwright/test/cli.js install chromium >"$root/browser-install.log" 2>&1 || { classify_setup "$root/browser-install.log"; die "Chromium browser setup failed"; }
 # A new network namespace AND private mount namespace; no host socket bridge.
 # Root performs only the namespace setup, then drops all groups/capabilities and no-new-privs.
 sudo -n unshare --net --mount --propagation private -- bash -eus -- "$parent_mnt" "$parent_net" "$runner_uid" "$runner_gid" "$qa_path" "$root/home" "$repo/scripts/qa-f31/runtime.sh" "$root" "$original_home" <<'QA_NS' || die "namespace/privilege/preflight/SSR browser proof failed (raw logs not published)"

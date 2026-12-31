@@ -12,7 +12,7 @@ jobs:
   checkout-transport:
     if: github.ref == 'refs/heads/feat/papelemi-checkout-requote-f31-20261231'
     name: Isolated Start and Chromium checkout (synthetic only)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
